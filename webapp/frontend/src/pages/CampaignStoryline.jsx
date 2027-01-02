@@ -74,11 +74,9 @@ import {
   appendStorylineChapter,
   createMilestone,
   deleteMilestone,
-  fetchCampaign,
   fetchStoryline,
   fetchTimeline,
   regenerateStoryline,
-  updateCampaign,
   updateMilestone,
   updateStoryline,
 } from "../api/campaigns.js";
@@ -190,15 +188,6 @@ const MARKS = [
   ["lore", "Lore"],
 ];
 
-/** The five voices offered. The field is free text; these are suggestions. */
-const VOICES = [
-  "Epic fantasy prose",
-  "A neutral chronicle",
-  "An in-world historian",
-  "A bard",
-  "A news report",
-];
-
 /* ── Waiting for something a worker writes ────────────────────────────────── */
 
 /**
@@ -270,19 +259,6 @@ export default function CampaignStoryline() {
     loadTimeline();
   }, [loadStory, loadTimeline, campaignId]);
 
-  /* The campaign, for the voice the story is written in
-     (`campaigns.narrative_style`). Its failure is silent: the voice is one
-     field inside an editor nobody has opened, and the page has nothing else to
-     say about it. */
-  const [voice, setVoice] = useState("");
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchCampaign(campaignId, { signal: ctrl.signal })
-      .then((c) => setVoice(c?.narrative_style ?? ""))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [campaignId]);
-
   const storyline = story.result;
   const entries = useMemo(
     () => (Array.isArray(timeline.result) ? timeline.result : []),
@@ -310,8 +286,6 @@ export default function CampaignStoryline() {
             story={story}
             storyline={storyline}
             body={body}
-            voice={voice}
-            setVoice={setVoice}
             summarised={summarised.length}
             newest={newest}
             nothingNew={nothingNew}
@@ -420,8 +394,6 @@ function StoryPart({
   story,
   storyline,
   body,
-  voice,
-  setVoice,
   summarised,
   newest,
   nothingNew,
@@ -429,9 +401,7 @@ function StoryPart({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [draftVoice, setDraftVoice] = useState("");
   const [asking, setAsking] = useState(false);
-  const voiceList = useId();
   const reasonId = useId();
 
   const { run: reload } = story;
@@ -441,10 +411,6 @@ function StoryPart({
 
   const save = useAsync(async () => {
     await updateStoryline(campaignId, { body: draft });
-    if (draftVoice !== voice) {
-      await updateCampaign(campaignId, { narrative_style: draftVoice });
-      setVoice(draftVoice);
-    }
     await reload();
     setEditing(false);
   });
@@ -455,12 +421,11 @@ function StoryPart({
     ask(what, generatedAt);
   });
 
-  const dirty = editing && (draft !== (storyline?.body ?? "") || draftVoice !== voice);
+  const dirty = editing && draft !== (storyline?.body ?? "");
   useLeaveGuard(dirty, "the story");
 
   const open = () => {
     setDraft(storyline?.body ?? "");
-    setDraftVoice(voice);
     save.reset();
     setEditing(true);
   };
@@ -496,22 +461,6 @@ function StoryPart({
     return (
       <Section title={THE_STORY} first>
         <Form onSubmit={() => save.run()}>
-          <Field
-            label="Voice"
-            className="qb-story__voice"
-            list={voiceList}
-            value={draftVoice}
-            onChange={(e) => setDraftVoice(e.target.value)}
-            hint="Or: a neutral chronicle, an in-world historian, a bard, a news report."
-          />
-          {/* The five offered (CA-072). Each option is its own text rather
-              than a `value` with an empty body: in a datalist the text *is*
-              the suggestion, and one of the two is what a reader is read. */}
-          <datalist id={voiceList}>
-            {VOICES.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </datalist>
           <Textarea
             label={THE_STORY}
             className="qb-story__edit"

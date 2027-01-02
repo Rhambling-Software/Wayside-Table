@@ -201,6 +201,8 @@ recap email. Each says what happened to it, including “failed”, which reads 
 
 **Wayside Table posts nothing from a recording to Discord until you approve it.** Your players can already read the summary on the session page. They never see the transcript. The transcript stays “Ready for review” until you read it and press Approve. How long Wayside Table keeps the audio is in the campaign’s recording settings, and the time can run out before you approve. Until then, you can retry a bad transcription.
 
+To change how summaries are written, open **Settings → Recording, retention & AI**. Under **How summaries are written**, choose a length and type instructions, such as “Present tense. Mention funny moments.” They apply to new summaries. To use them on a summary you already have, open the session’s **Review** page and choose **Rewrite from the events**. You can restore the earlier version.
+
 When players join the campaign, they agree that its GMs can record its sessions. The invitation says so. If you add someone without an invitation, Wayside Table sends them a notification that says so. The announcement in the channel when recording starts is a reminder, not a request for permission. There’s no per-session opt-in, so make sure your table knows that before you press start.
 
 ## 8. Play at the table

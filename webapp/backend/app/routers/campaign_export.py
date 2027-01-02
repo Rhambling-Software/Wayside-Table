@@ -742,7 +742,6 @@ async def build_campaign_export(
             "vote_auto_close_hours": campaign.vote_auto_close_hours,
             "recap_email_enabled": campaign.recap_email_enabled,
             "journal_entry_enabled": campaign.journal_entry_enabled,
-            "narrative_style": campaign.narrative_style,
             # Who picks a session's line of the night (#1191): "gm" or "vote".
             # A file without the key (an older export) imports as "gm".
             "line_of_the_night_mode": campaign.line_of_the_night_mode,

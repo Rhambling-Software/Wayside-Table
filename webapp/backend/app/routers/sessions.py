@@ -112,6 +112,7 @@ from app.services import (
     session_service,
     settings_service,
     summary_recompose_service,
+    summary_style,
     transcript_qa_service,
     wiki_links,
     world_calendar_service,
@@ -2938,7 +2939,12 @@ async def get_latest_summarisation_run(
                 "Wayside Table has no summarization run for this session. Sessions summarized before Wayside Table kept these records have none."
             ),
         )
-    return session_beat_service.to_response(run, readable_transcript(session))
+    answer = session_beat_service.to_response(run, readable_transcript(session))
+    campaign = await db.get(Campaign, session.campaign_id)
+    answer.summary_settings_changed = summary_style.of(campaign) != summary_style.of(
+        run
+    )
+    return answer
 
 
 @router.get(

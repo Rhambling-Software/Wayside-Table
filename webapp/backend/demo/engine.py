@@ -604,7 +604,7 @@ class Builder(WikiMixin, SheetsMixin):
                 reminder_offsets_minutes=list(REMINDER_OFFSETS),
                 quorum_min_players=6,
                 players_can_add_loot=True,
-                narrative_style="An in-world historian",
+                summary_instructions="Write in this style: an in-world historian",
                 join_requires_approval=True,
                 default_scheduling_mode="vote",
                 highlights_in_discord=False,

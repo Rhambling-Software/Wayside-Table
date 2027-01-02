@@ -25,6 +25,7 @@ from app.services.llm_service import (
     sample_evenly,
 )
 from app.services.lore_writer import _format_canonical_names_context
+from app.services.summary_style import SummaryStyle
 from app.services.transcript_assembly import compact_transcript
 
 
@@ -836,6 +837,7 @@ async def _summarise_from_beats(
     record: "SummarisationRecord | None" = None,
     raw_transcript: str | None = None,
     play: "play_evidence.PlayEvidence | None" = None,
+    style: SummaryStyle = SummaryStyle(),
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
 
@@ -965,6 +967,7 @@ async def _summarise_from_beats(
         target=target,
         record=record,
         missing_ranges=missing_ranges,
+        style=style,
     )
 
 
@@ -976,6 +979,7 @@ async def compose_from_validations(
     target: LLMConfig,
     record: "SummarisationRecord | None" = None,
     missing_ranges: list[str] | None = None,
+    style: SummaryStyle = SummaryStyle(),
 ) -> str:
     """Write the summary prose from already-validated beats (#424).
 
@@ -997,7 +1001,13 @@ async def compose_from_validations(
     Only ``ok`` entries in *validations* are ever narrated — the caller decides
     what ``ok`` means, which is how a GM-rewritten beat that failed validation
     reaches the prose: its caller clears the problems it vouched past.
+
+    *style* is the campaign's length and instructions (#1869): how many events
+    the prose is written from, and how it reads. The checks below don't change
+    with it.
     """
+    if record is not None:
+        record.style = style
     context_tokens = resolve_window(target.context_tokens)
     valid = [result for result in validations if result.ok]
     missing_ranges = list(missing_ranges or [])
@@ -1006,7 +1016,9 @@ async def compose_from_validations(
     # what the run verified (#568). Everything else keeps the full list: the
     # record stores every beat, and the event log under the summary renders every
     # verified one, so capping here narrows the prose and loses nothing.
-    for_compose = beat_service.select_beats_for_compose(validations)
+    for_compose = beat_service.select_beats_for_compose(
+        validations, limit=style.event_limit
+    )
     # Counted on the verified beats either side, because below the cap
     # `for_compose` is the whole list — flagged beats included — and comparing
     # lengths would read that as a selection having happened. Table admin is
@@ -1022,6 +1034,8 @@ async def compose_from_validations(
             selected,
             narratable,
         )
+
+    system_prompt = style.apply(beat_service.COMPOSE_SYSTEM_PROMPT, events=selected)
 
     rendered = beat_service.render_beats_for_compose(for_compose)
     compose_prompt = (
@@ -1052,7 +1066,7 @@ async def compose_from_validations(
     summary = await _dispatch_prose(
         compose_prompt,
         target=target,
-        system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         record=record,
     )
 
@@ -1060,7 +1074,7 @@ async def compose_from_validations(
         return await _dispatch_prose(
             prompt,
             target=target,
-            system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             record=record,
         )
 
@@ -1286,6 +1300,7 @@ async def _summarise_chunked(
     record: "SummarisationRecord | None" = None,
     window_system_prompt: str | None = None,
     reduce_system_prompt: str | None = None,
+    style: SummaryStyle = SummaryStyle(),
     depth: int = 0,
 ) -> str:
     """Summarise a transcript too large for one prompt, in order.
@@ -1397,13 +1412,15 @@ async def _summarise_chunked(
             # window prompt produces, so the defaults are right from here down.
             window_system_prompt=None,
             reduce_system_prompt=None,
+            style=style,
             depth=depth + 1,
         )
 
     return await _dispatch_prose(
         reduce_prompt,
         target=target,
-        system_prompt=reduce_system_prompt or _REDUCE_SYSTEM_PROMPT,
+        # The writing, and so the only call here the style reaches (#1869).
+        system_prompt=style.apply(reduce_system_prompt or _REDUCE_SYSTEM_PROMPT),
         record=record,
     )
 
@@ -1561,6 +1578,9 @@ class SummarisationRecord:
     those being clipped makes the answer yes.
     """
 
+    style: SummaryStyle | None = None
+    """The length and instructions the prose was written with (#1869)."""
+
     hook_dropped: bool = False
     """The summary ended on a bare "What's next?" heading, removed by
     :func:`drop_empty_hook` (#595).
@@ -1676,8 +1696,12 @@ async def summarise(
     use_beats: bool = True,
     pronoun_notes: str = "",
     play: "play_evidence.PlayEvidence | None" = None,
+    style: SummaryStyle = SummaryStyle(),
 ) -> str:
     """Return a summary string for *transcript*.
+
+    *style* is the campaign's length and instructions (#1869). It reaches the
+    call that writes the prose, on every path, and no other.
 
     *play* is the session's public Foundry record (#1382): see
     :func:`_summarise_from_beats`. Only the beats path uses it.
@@ -1706,6 +1730,8 @@ async def summarise(
 
     # Before anything is generated, not after something goes wrong (#358).
     declare_capability_gaps(record, target)
+    if record is not None:
+        record.style = style
 
     # Everything downstream of here — window splitting, beat extraction, beat
     # validation, prose chunking — works from the compacted form (#341). It must
@@ -1778,6 +1804,7 @@ async def summarise(
             record=record,
             raw_transcript=raw_transcript,
             play=play,
+            style=style,
         )
         if summary is not None and record is not None:
             record.used_beats = True
@@ -1794,12 +1821,13 @@ async def summarise(
                 header=header,
                 target=target,
                 record=record,
+                style=style,
             )
         else:
             summary = await _dispatch_prose(
                 prompt,
                 target=target,
-                system_prompt=_SUMMARISE_SYSTEM_PROMPT,
+                system_prompt=style.apply(_SUMMARISE_SYSTEM_PROMPT),
                 record=record,
             )
         # The beats path guards its own output, before its missing-window note;

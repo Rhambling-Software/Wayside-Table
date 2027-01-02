@@ -26,6 +26,7 @@ from app.services.settings_service import (
     TRANSCRIPT_RETENTION_MODES,
     normalise_audio_retention_mode,
 )
+from app.services.summary_style import MAX_INSTRUCTIONS_CHARS, clean_instructions
 from app.services.url_policy_service import validate_discord_webhook_url
 from app.time_zones import known_zone_or_none
 
@@ -167,7 +168,6 @@ class CampaignCreate(BaseModel):
     vote_auto_close_hours: int | None = Field(default=None, ge=1, le=INT_MAX)
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
-    narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
     # Whether it uses AI features (#1857). Off unless whoever makes it says so.
     ai_enabled: bool = False
@@ -266,7 +266,12 @@ class CampaignUpdate(BaseModel):
     # Who picks the line of the night (#1191); null is refused.
     line_of_the_night_mode: Literal["gm", "vote"] | None = None
     attendance_autofill: AttendanceAutofillMode | None = None
-    narrative_style: str | None = Field(default=None, max_length=200)
+    # How its summaries are written (#1869). Absent leaves each alone; empty or
+    # null instructions are none, and a null length is refused.
+    summary_length: Literal["short", "standard", "long"] | None = None
+    summary_instructions: str | None = Field(
+        default=None, max_length=MAX_INSTRUCTIONS_CHARS
+    )
     transcription_language: str | None = Field(default=None, max_length=20)
     # The bot's chimes in the voice channel (#1502). Absent leaves it alone.
     recording_chime: bool | None = None
@@ -305,7 +310,13 @@ class CampaignUpdate(BaseModel):
         "attendance_autofill",
         "recording_chime",
         "recap_in_reminder",
+        "summary_length",
     )
+
+    @field_validator("summary_instructions")
+    @classmethod
+    def clean_summary_instructions(cls, v: str | None) -> str | None:
+        return clean_instructions(v)
 
     @field_validator("recording_start_window_minutes")
     @classmethod
@@ -710,7 +721,9 @@ class CampaignResponse(BaseModel):
     highlights_in_discord: bool = True
     line_of_the_night_mode: str = "gm"
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
-    narrative_style: str | None
+    summary_length: str = "standard"
+    # GM-only: null for everyone else (#1869).
+    summary_instructions: str | None = None
     # D204: "xp" (from the campaign's XP ledger) or "milestone" (IS-461).
     advancement: str = "xp"
     # D371: "2024" (SRD 5.2.1) or "2014" (SRD 5.1); read for a 5e campaign.

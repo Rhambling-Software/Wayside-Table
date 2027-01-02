@@ -1621,7 +1621,7 @@ async def _summarise_and_publish(
     # change or a deleted account leaves no copy here. Never
     # raises — a recap without it is the recap every release
     # before this one wrote.
-    from app.services import pronoun_context
+    from app.services import pronoun_context, summary_style
 
     pronoun_notes = await pronoun_context.notes(
         db,
@@ -1648,6 +1648,7 @@ async def _summarise_and_publish(
             # verified path; an operator has to choose otherwise.
             use_beats=(await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS),
             pronoun_notes=pronoun_notes,
+            style=summary_style.of(campaign),
             # Only when there is a record, so a session with no
             # Foundry play calls it exactly as before (#1382).
             **({"play": play} if play else {}),
@@ -2263,6 +2264,11 @@ async def _persist_summarisation_run(
                 # capability gaps, which describe what could have gone wrong.
                 windows_read=record.windows_read,
                 prompt_truncated=record.prompt_truncated,
+                # How the campaign asked for it to be written (#1869).
+                summary_length=record.style.length if record.style else None,
+                summary_instructions=(
+                    record.style.instructions if record.style else None
+                ),
             )
             db.add(run)
             await db.flush()

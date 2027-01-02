@@ -942,6 +942,7 @@ p.sess-tally {
 
 /* A rewrite holds three buttons: said once above them; each keeps its own
    reason for a screen reader, out of sight. */
+p.sess-rev__with,
 p.sess-rev__why {
   margin: var(--sp-3) 0 0;
 }

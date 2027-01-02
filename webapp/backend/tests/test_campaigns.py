@@ -2346,7 +2346,8 @@ async def test_export_data_json_campaign_fields(
 
     campaign.timezone = "America/Chicago"
     campaign.reminder_offsets_minutes = [60, 1440]
-    campaign.narrative_style = "Epic fantasy"
+    campaign.summary_length = "short"
+    campaign.summary_instructions = "Epic fantasy"
     await db.flush()
 
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
@@ -2356,7 +2357,8 @@ async def test_export_data_json_campaign_fields(
     assert c["name"] == "Test Campaign"
     assert c["timezone"] == "America/Chicago"
     assert c["reminder_offsets_minutes"] == [60, 1440]
-    assert c["narrative_style"] == "Epic fantasy"
+    assert c["setup_settings"]["summary_length"] == "short"
+    assert c["setup_settings"]["summary_instructions"] == "Epic fantasy"
 
 
 async def test_export_data_json_includes_lore_gm_notes(

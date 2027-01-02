@@ -312,6 +312,12 @@ class SummarisationRun(Base):
     claim their summaries ended well.
     """
 
+    summary_length: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """What the campaign asked for when this summary was written (#1869), kept
+    because a GM changes it. NULL length: a run from before the settings, which
+    is the standard length with no instructions (``summary_style.of``)."""
+
     beats_collapsed: Mapped[int | None] = mapped_column(Integer, nullable=True)
     """How many beats deduplication removed across this run's passes (#588).
 

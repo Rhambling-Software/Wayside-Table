@@ -424,7 +424,7 @@ All twelve are recorded here with the rest.
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 3 | 5 |
-| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 9 | 3 |
+| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 10 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
 | [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 4 |
 | [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 6 | 0 |
@@ -1974,7 +1974,7 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | CA-090 | "Clear all and use instance defaults" (drops endpoints and keys for both sides) | GM | `CampaignAiSettings.jsx:460-468,182-198` |  |
 | CA-091 | "Save AI settings" submit, success/error banners | GM | `CampaignAiSettings.jsx:469-476,154-180` | busy "Saving…" |
 
-**Planned** (9)
+**Planned** (10)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1987,8 +1987,11 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | IS-445 | A test running, as four stages that fill in: Recording "0:18 of 0:30" with who is heard, who is in the channel and silent, and anyone not linked to Quest Board, with Stop early; Handing over; Transcribing, "2 of 3 voices"; Summarising; the GM can leave the page and it carries on; D171's warning when the announcement couldn't be posted | GM | #824 lane 10 PR 0 (D124, D150, D171) | recording; transcribing; summarising; the announcement not posted |
 | IS-446 | A test's result: each stage ticked, or marked where it stopped, with its time; what it heard, voice by voice; the summary; a failure in plain words naming who can fix it — the GM for the campaign's own models, the server's administrators for the server's (D146), and "you run this server" with a way into Admin when the reader is one of them (D223); a test the bot died during is marked stopped, with nothing posted in Discord (D229); "Deleted when you close this" or "Kept in Test runs below"; Stop early still transcribes and summarises what was heard | GM | #824 lane 10 PR 0 (D124, D146, D150, D221, D223, D229) | worked; worked and kept; stopped at transcription; stopped at the summary; nothing heard; stopped early; read by an administrator; the bot died |
 | IS-447 | Test runs: the tests a GM chose to keep, each with when, who ran it, how many voices or where it stopped, Worked or Stopped, Open (the result again) and Delete; Delete confirms that the transcript and summary go for good (D12); a run belongs to no session: no number, not in analytics or exports | GM | #824 lane 10 PR 0 (D150) | three kept; none kept; deleting one |
+| IS-591 | How summaries are written (#1869, D451): Short, Standard or Long, and instructions of up to 500 characters; under a summary, what it was written with; once the settings change, a way to rewrite a summary that isn’t approved | GM | #1869; `CampaignSettingsRecording.jsx`, `ReviewSummary.jsx`; `services/summary_style.py` | not there while AI features are off · in an export, a copy and a template · the line is hidden for a summary somebody edited or restored |
 
 **Also shown or reached here** (3): AD-075 (ADMIN-4), CA-072 (CAMP-6), IS-311 (ADMIN-5)
+
+- **Decided (D451, 2027-01-02):** a GM chooses the length of the campaign’s summaries and types instructions (#1869). They reach only the step that writes the text, so which events were found, and the checks on them, stay the same. They apply to new summaries and to a rewrite. The Voice field (CA-072) had no effect and is gone; its text becomes instructions. `IS-591`.
 
 <a id="camp-14"></a>
 ### CAMP-14 · Settings: Wiki

@@ -35,9 +35,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.campaign import SUMMARY_LENGTHS
 from app.models.lore_entry import LoreEntry, LoreType
 from app.services import wiki_links, wiki_text
 from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
+from app.services.summary_style import (
+    MAX_INSTRUCTIONS_CHARS,
+    clean_instructions,
+    from_voice,
+)
 from app.time_zones import zone_named
 
 #: The wiki kinds that start ticked in the dialog (Q189 a): the world.
@@ -248,6 +254,18 @@ def _zone(v):
     return v
 
 
+def _instructions(v):
+    return clean_instructions(_text(MAX_INSTRUCTIONS_CHARS)(v))
+
+
+def _keep_voice(raw: dict, out: dict) -> None:
+    """A file from before #1869 has a Voice, which nothing read: what was typed
+    there becomes the instructions, as it did for the campaigns here."""
+    voice = raw.get("narrative_style")
+    if isinstance(voice, str) and len(voice) <= 200 and voice.strip():
+        out["summary_instructions"] = from_voice(voice)
+
+
 def _keeper(raw: dict, out: dict):
     """``keep(name, convert)``: a value of ``raw`` that reads, into ``out``."""
 
@@ -285,7 +303,7 @@ def read_plain_settings(raw: Any) -> dict:
     keep("reminder_offsets_minutes", _offsets)
     keep("vote_notification_mode", _validate_vote_notification_mode)
     keep("vote_auto_close_hours", _whole(1, 24 * 365, nullable=True))
-    keep("narrative_style", _text(200))
+    _keep_voice(raw, out)
     # What a new campaign made from this one does not take, so they are here
     # and not in ``setup_settings`` (#1653).
     keep("is_one_shot", _flag)
@@ -340,7 +358,9 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
         "recording_chime",
     ):
         keep(name, _flag)
-    keep("narrative_style", _text(200))
+    _keep_voice(raw, out)
+    keep("summary_length", _choice(SUMMARY_LENGTHS))
+    keep("summary_instructions", _instructions)
     keep("transcription_language", _validate_transcription_language)
     keep("highlights_max_quotes", _whole(0, 20))
     keep("attendance_autofill", lambda v: AttendanceAutofillMode(v))

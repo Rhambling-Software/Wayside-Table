@@ -20,6 +20,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+from app.models.campaign import SUMMARY_LENGTHS
+from app.services.summary_style import STANDARD, SummaryStyle, clean_instructions
 from evals.detail import render_detail_report
 from evals.fixtures import load_fixtures
 from evals.providers import LiveProvider, ProviderError
@@ -108,6 +110,18 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "and names found in the cited lines, elsewhere, or nowhere (#1189). "
         "A report only; no threshold reads it",
     )
+    parser.add_argument(
+        "--length",
+        choices=SUMMARY_LENGTHS,
+        default=STANDARD,
+        help="A campaign's summary length (#1869). Live provider only",
+    )
+    parser.add_argument(
+        "--instructions",
+        default=None,
+        help="A campaign's summary instructions (#1869). Live provider only. Run "
+        "with and without before changing what is said around them",
+    )
     parser.add_argument("--fail-under-coverage", type=float, default=None)
     parser.add_argument("--fail-under-attribution", type=float, default=None)
     parser.add_argument(
@@ -170,6 +184,9 @@ def main(argv: list[str] | None = None) -> int:
         # --context-tokens moved one and not the other — which makes a run
         # unattributable to either number.
         live_provider = live_provider.with_window(context_tokens)
+        live_provider.style = SummaryStyle(
+            length=args.length, instructions=clean_instructions(args.instructions)
+        )
 
     repeat = max(1, args.repeat)
     runs: list[list[FixtureRunResult]] = []

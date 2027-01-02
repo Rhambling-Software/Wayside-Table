@@ -701,6 +701,58 @@ describe("the summary", () => {
 
 /* ── Versions (D51) ───────────────────────────────────────────────────────── */
 
+describe("what the summary was written with (#1869)", () => {
+  const ran = (over) =>
+    sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+      ...RUN,
+      summary_length: "standard",
+      summary_instructions: null,
+      summary_settings_changed: false,
+      ...over,
+    });
+  const CHANGED = "This campaign’s summary settings have changed";
+
+  it("is said under the summary", async () => {
+    ran();
+    renderReview();
+    const summary = await section("The summary");
+    expect(await within(summary).findByText("Standard length, no instructions")).toBeInTheDocument();
+    expect(within(summary).queryByText(CHANGED)).not.toBeInTheDocument();
+  });
+
+  it("quotes the instructions, and offers a rewrite once the settings have changed", async () => {
+    ran({ summary_length: "short", summary_instructions: "Dry.", summary_settings_changed: true });
+    renderReview();
+    const summary = await section("The summary");
+    expect(await within(summary).findByText("Short. “Dry.”")).toBeInTheDocument();
+    const banner = within(summary).getByText(CHANGED).closest(".banner");
+    await userEvent.click(within(banner).getByRole("button", { name: "Rewrite from the events" }));
+    expect(await dialog()).toBeInTheDocument();
+    expect(sessionsApi.recomposeSummary).not.toHaveBeenCalled();
+  });
+
+  it("doesn’t ask for a rewrite of an approved summary", async () => {
+    withSession({ content_approved_at: "2026-09-09T14:00:00Z", content_approved_by_id: "u-dana" });
+    ran({ summary_settings_changed: true });
+    renderReview();
+    const summary = await section("The summary");
+    expect(await within(summary).findByText("Standard length, no instructions")).toBeInTheDocument();
+    expect(within(summary).queryByText(CHANGED)).not.toBeInTheDocument();
+  });
+
+  it("says nothing about a summary somebody edited or restored", async () => {
+    ran({ summary_settings_changed: true });
+    sessionsApi.fetchSummaryVersions.mockResolvedValue(
+      VERSIONS.map((v) => (v.showing ? { ...v, source: "gm_edit" } : v)),
+    );
+    renderReview();
+    const summary = await section("The summary");
+    expect(await within(summary).findByText("Versions")).toBeInTheDocument();
+    expect(within(summary).queryByText("Standard length, no instructions")).not.toBeInTheDocument();
+    expect(within(summary).queryByText(CHANGED)).not.toBeInTheDocument();
+  });
+});
+
 describe("versions", () => {
   it("lists every one by what made it, and puts one back after asking", async () => {
     renderReview();

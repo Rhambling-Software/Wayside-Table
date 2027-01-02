@@ -303,6 +303,15 @@ class SummarisationRunResponse(BaseModel):
     and the heading was removed (#595). A signal that this run's model did not
     follow the closing-paragraph instruction, not that anything is missing."""
 
+    summary_length: str = "standard"
+    summary_instructions: str | None = None
+    """What the campaign asked for when this summary was written (#1869). A run
+    from before the settings reads as the standard length with no instructions,
+    which is what it was."""
+
+    summary_settings_changed: bool = False
+    """The campaign asks for something else now. Only ``/latest`` works it out."""
+
     vocabulary_style: str | None = None
     """Which mechanism the campaign's proper nouns were sent to the transcriber
     in (#577) — ``"initial_prompt"``, ``"hotwords"`` or ``"none"``.

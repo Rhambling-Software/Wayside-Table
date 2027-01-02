@@ -13,6 +13,7 @@ is a meaningful thing to score at all.
 from __future__ import annotations
 
 import time
+from functools import partial
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -207,12 +208,15 @@ async def run_fixture(
     # rather than mirrored. A harness that scored the uncapped list would report a
     # coverage the product does not deliver — and on a fixture under the cap this
     # is the identity function, so the existing scores are unaffected.
-    for_compose = beat_service.select_beats_for_compose(validations)
+    for_compose = beat_service.select_beats_for_compose(
+        validations, limit=provider.style.event_limit
+    )
     rendered = beat_service.render_beats_for_compose(for_compose)
 
     compose_prompt = f"{header}Verified events, in order:\n{rendered}\n\nWrite the session summary now."
+    compose = partial(provider.compose, events=sum(1 for v in for_compose if v.ok))
     with meter_scope(meter):
-        summary = await provider.compose(compose_prompt)
+        summary = await compose(compose_prompt)
     if summary is None:
         summary = rendered
     else:
@@ -228,7 +232,7 @@ async def run_fixture(
                 # The selected list, as the pipeline passes it (#568).
                 validations=for_compose,
                 compose_prompt=compose_prompt,
-                compose=provider.compose,
+                compose=compose,
             )
 
     return FixtureRunResult(

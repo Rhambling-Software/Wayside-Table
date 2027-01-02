@@ -151,7 +151,8 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "quorum_min_players",
     "recap_email_enabled",
     "journal_entry_enabled",
-    "narrative_style",
+    "summary_length",
+    "summary_instructions",
     "transcription_language",
     "recording_chime",
     "players_can_add_loot",
@@ -175,8 +176,8 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "pronoun_mix",
 )
 
-#: The settings ``CampaignCreate`` declares. All ten are applied when the
-#: request names them; eight of them were declared, validated and then silently
+#: The settings ``CampaignCreate`` declares. All nine are applied when the
+#: request names them; seven of them were declared, validated and then silently
 #: dropped on the floor until #743 — see :func:`create_campaign`.
 CREATE_SETTING_FIELDS: tuple[str, ...] = (
     "timezone",
@@ -187,7 +188,6 @@ CREATE_SETTING_FIELDS: tuple[str, ...] = (
     "vote_auto_close_hours",
     "recap_email_enabled",
     "journal_entry_enabled",
-    "narrative_style",
     "transcription_language",
 )
 
@@ -238,7 +238,7 @@ async def to_campaign_response(
     page say "This campaign has no GM" instead of every GM control silently
     failing. `is_owner` is relative to *viewer*, and False without one.
 
-    **Four fields are GM-only and come back None for everyone else (#671):**
+    **These fields are GM-only and come back None for everyone else (#671):**
     `discord_webhook_url`, `analytics_share_token`, `guild_id` and
     `notification_channel_id`. A Discord webhook URL is a credential rather
     than a setting — anyone holding it can post to the group's channel as Wayside
@@ -317,7 +317,9 @@ async def to_campaign_response(
         highlights_in_discord=campaign.highlights_in_discord,
         line_of_the_night_mode=campaign.line_of_the_night_mode,
         attendance_autofill=campaign.attendance_autofill,
-        narrative_style=campaign.narrative_style,
+        summary_length=campaign.summary_length,
+        # GM-only: it can name what the players don't know (#1869).
+        summary_instructions=campaign.summary_instructions if viewer_is_gm else None,
         advancement=campaign.advancement,
         dnd5e_rules=campaign.dnd5e_rules,
         sheet_options=dict(campaign.sheet_options or {}),
@@ -474,7 +476,7 @@ async def create_campaign(
     applied** (#743). ``CampaignCreate`` has declared ``guild_id``,
     ``notification_channel_id``, ``vote_notification_mode``,
     ``vote_auto_close_hours``, ``recap_email_enabled``,
-    ``journal_entry_enabled``, ``narrative_style`` and
+    ``journal_entry_enabled`` and
     ``transcription_language`` for a long time, and ran each one's validator on
     the way in — and then built the ``Campaign`` from six fields and dropped the
     other eight without a word. A GM who set the notification channel on the

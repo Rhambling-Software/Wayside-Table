@@ -321,7 +321,6 @@ async def test_every_setting_the_create_body_declares_is_applied(
         "vote_auto_close_hours": 36,
         "recap_email_enabled": True,
         "journal_entry_enabled": True,
-        "narrative_style": "gothic",
         "transcription_language": "en",
     }
     resp = await gm_client.post(ENDPOINT, json=body)

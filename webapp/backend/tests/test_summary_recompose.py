@@ -35,6 +35,7 @@ from app.services import (
     summary_recompose_service,
     summary_writer,
 )
+from app.services.summary_style import SummaryStyle
 from app.services.summary_writer import SummarisationRecord
 from app.services.beat_service import (
     COMPOSE_SYSTEM_PROMPT,
@@ -1191,6 +1192,40 @@ async def test_an_emphasised_event_the_cap_would_cut_is_composed_on_top_of_it(
     assert [line for line in events if EMPHASIS_MARKER in line] == [
         next(line for line in events if f": {cut} " in line)
     ]
+
+
+async def test_a_rewrite_uses_the_campaigns_summary_settings_as_they_are_now(
+    db, campaign, confirmed_session, gm_user, llm, fanout, wire
+):
+    """#1869: the request carries them, the run keeps them, and the source
+    run goes on saying what it was written with."""
+    many = [
+        _validation(f"Event number {index} happened", t=10 * index, kind="social")
+        for index in range(30)
+    ]
+    run = await _seed(db, confirmed_session, many)
+    campaign.summary_length = "short"
+    campaign.summary_instructions = "Present tense."
+    await db.commit()
+
+    await _run_job(db, confirmed_session, run, [], gm_user=gm_user)
+
+    style = SummaryStyle("short", "Present tense.")
+    (asked, *_) = [
+        request.json_body
+        for request in wire.requests
+        if request.json_body
+        and request.json_body["messages"][0]["content"]
+        == style.apply(COMPOSE_SYSTEM_PROMPT, events=14)
+    ]
+    assert _user_prompt(asked).count("Event number") == style.event_limit
+    made = await session_beat_service.latest_run(db, confirmed_session.id)
+    assert made.id != run.id
+    assert (made.summary_length, made.summary_instructions) == (
+        "short",
+        "Present tense.",
+    )
+    assert run.summary_length is None
 
 
 async def test_the_new_run_records_relabels_and_emphasis_and_the_source_is_untouched(

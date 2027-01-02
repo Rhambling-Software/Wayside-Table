@@ -94,6 +94,7 @@ import {
   SectionBoundary,
   Segmented,
   Select,
+  Textarea,
   Toggle,
   useAsync,
   useLeaveGuard,
@@ -1229,6 +1230,8 @@ function seed(campaign) {
     loot: Boolean(campaign.players_can_add_loot),
     attendance: campaign.attendance_autofill ?? "propose",
     language: campaign.transcription_language ?? "",
+    summaryLength: campaign.summary_length ?? "standard",
+    summaryInstructions: campaign.summary_instructions ?? "",
     quotes: campaign.highlights_max_quotes == null ? "" : String(campaign.highlights_max_quotes),
     quoteInDiscord: Boolean(campaign.highlights_in_discord),
     startWindow: String(campaign.recording_start_window_minutes ?? START_WINDOW_DEFAULT),
@@ -1458,6 +1461,50 @@ function AfterSession({ form, set, languages, ai }) {
   );
 }
 
+const LENGTHS = [
+  { value: "short", label: "Short" },
+  { value: "standard", label: "Standard" },
+  { value: "long", label: "Long" },
+];
+const MAX_INSTRUCTIONS = 500;
+
+/** "How summaries are written" (#1869): new summaries, and a rewrite. */
+function HowWritten({ form, set }) {
+  return (
+    <Section title={<><Icon name="events" /> How summaries are written</>}>
+      <div className="qb-set__rows">
+        <div className="form__row">
+          <span className="form__lab">Length</span>
+          <Segmented
+            label="Length"
+            options={LENGTHS}
+            value={form.summaryLength}
+            onChange={(summaryLength) => set({ summaryLength })}
+          />
+        </div>
+        <Textarea
+          label="Instructions"
+          rows={3}
+          maxLength={MAX_INSTRUCTIONS}
+          placeholder="For example: Present tense. Mention funny moments."
+          value={form.summaryInstructions}
+          onChange={(e) => set({ summaryInstructions: e.target.value })}
+          hint={
+            <>
+              <b>
+                {form.summaryInstructions.length} of {MAX_INSTRUCTIONS}
+              </b>
+              {". "}
+              They can change the style and what gets the most space, but not what happened, who did
+              it, or anyone’s pronouns.
+            </>
+          }
+        />
+      </div>
+    </Section>
+  );
+}
+
 function RecordingForm({ campaignId, campaign, onSaved }) {
   const ai = campaign.ai_enabled;
   // How long recordings are kept still matters with AI off, if there are any.
@@ -1515,6 +1562,8 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     players_can_add_loot: from.loot,
     attendance_autofill: from.attendance,
     transcription_language: from.language || null,
+    summary_length: from.summaryLength,
+    summary_instructions: from.summaryInstructions.trim() || null,
     highlights_max_quotes: from.quotes === "" ? 0 : Number(from.quotes),
     highlights_in_discord: from.quoteInDiscord,
     recording_start_window_minutes: Number(from.startWindow),
@@ -1644,6 +1693,12 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         <SectionBoundary name="After a session">
           <AfterSession form={form} set={set} languages={languages} ai={ai} />
         </SectionBoundary>
+
+        {ai && (
+          <SectionBoundary name="How summaries are written">
+            <HowWritten form={form} set={set} />
+          </SectionBoundary>
+        )}
 
         {(ai || kept) && (
           <SectionBoundary name="How long it’s kept">

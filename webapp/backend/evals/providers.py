@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+from app.services.summary_style import SummaryStyle
 
 
 class NoStubBeatsError(RuntimeError):
@@ -37,6 +38,7 @@ class EvalProvider(Protocol):
     """The interface ``runner.py`` codes against, regardless of provider."""
 
     name: str
+    style: SummaryStyle
 
     @property
     def model_name(self) -> str: ...
@@ -45,7 +47,9 @@ class EvalProvider(Protocol):
         self, prompt: str, *, window_index: int, total_windows: int
     ) -> list[dict]: ...
 
-    async def compose(self, prompt: str) -> str | None: ...
+    async def compose(
+        self, prompt: str, *, events: int | None = None
+    ) -> str | None: ...
 
 
 @dataclass
@@ -58,6 +62,7 @@ class StubProvider:
 
     stub_beats: tuple[dict, ...] | None
     name: str = "stub"
+    style: SummaryStyle = SummaryStyle()
 
     def __post_init__(self) -> None:
         self._served = False
@@ -83,7 +88,7 @@ class StubProvider:
         self._served = True
         return list(self.stub_beats)
 
-    async def compose(self, prompt: str) -> str | None:
+    async def compose(self, prompt: str, *, events: int | None = None) -> str | None:
         # The stub has no model to write prose with. Returning None tells the
         # runner to fall back to scoring the validated beat rendering
         # instead — see README.md's "what the stub actually scores" section.
@@ -103,6 +108,8 @@ class LiveProvider:
 
     target: LLMConfig
     name: str = "live"
+    # A campaign's length and instructions (#1869), applied as the app applies them.
+    style: SummaryStyle = SummaryStyle()
 
     @property
     def model_name(self) -> str:
@@ -145,7 +152,7 @@ class LiveProvider:
 
         return await beat_service.extract_beats(prompt, target=self.target)
 
-    async def compose(self, prompt: str) -> str | None:
+    async def compose(self, prompt: str, *, events: int | None = None) -> str | None:
         # `_dispatch_prose` is private to audio_service, but it is the single
         # seam that already knows how to route a prose generation to
         # Anthropic / OpenAI / Ollama / llama.cpp — the whole point of reusing
@@ -157,5 +164,5 @@ class LiveProvider:
         return await _dispatch_prose(
             prompt,
             target=self.target,
-            system_prompt=COMPOSE_SYSTEM_PROMPT,
+            system_prompt=self.style.apply(COMPOSE_SYSTEM_PROMPT, events=events),
         )

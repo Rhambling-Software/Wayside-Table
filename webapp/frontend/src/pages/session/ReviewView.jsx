@@ -445,6 +445,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           rewrite={rewrite}
           summarize={summarize}
           versions={versions}
+          run={run.value}
           onChanged={refresh}
           onPutBack={refresh}
           onWithdraw={() => {

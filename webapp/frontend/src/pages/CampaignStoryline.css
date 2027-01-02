@@ -127,9 +127,6 @@
 }
 
 /* The voice is a short answer — "Epic fantasy prose" — beside a long one. */
-.qb-story__voice {
-  max-width: 24rem;
-}
 /* The mono face marks the box as the story's source: chapter headings are
    lines of text here, not headings, and a proportional face hides that. */
 .qb-story__edit .field {

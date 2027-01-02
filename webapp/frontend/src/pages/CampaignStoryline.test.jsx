@@ -147,7 +147,7 @@ const inTheStory = () =>
 
 beforeEach(() => {
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
-  api.fetchCampaign.mockResolvedValue({ id: CAMPAIGN, narrative_style: "Epic fantasy prose" });
+  api.fetchCampaign.mockResolvedValue({ id: CAMPAIGN });
   api.fetchStoryline.mockResolvedValue(storyline());
   api.fetchTimeline.mockResolvedValue(AS_PLAYER);
   api.updateStoryline.mockResolvedValue(storyline());
@@ -520,37 +520,15 @@ describe("Storyline · editing it (WK-019, WK-020, CA-072)", () => {
     await user.click(inTheStory().getByRole("button", { name: "Edit" }));
   };
 
-  it("holds the whole story in one box, and the voice above it", async () => {
+  it("holds the whole story in one box, and saves it", async () => {
     const user = userEvent.setup();
     await openEditor(user);
 
     expect(screen.getByLabelText("The story")).toHaveValue(STORY);
-    expect(screen.getByLabelText("Voice")).toHaveValue("Epic fantasy prose");
-    expect(
-      screen.getByText("Or: a neutral chronicle, an in-world historian, a bard, a news report."),
-    ).toBeInTheDocument();
-    expect(document.querySelectorAll("datalist option")).toHaveLength(5);
-  });
-
-  it("saves the words and the voice together", async () => {
-    const user = userEvent.setup();
-    await openEditor(user);
-
-    await user.clear(screen.getByLabelText("Voice"));
-    await user.type(screen.getByLabelText("Voice"), "A bard");
+    // The Voice field did nothing and is gone (#1869).
+    expect(screen.queryByLabelText("Voice")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save" }));
-
     await waitFor(() => expect(api.updateStoryline).toHaveBeenCalledWith(CAMPAIGN, { body: STORY }));
-    expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, { narrative_style: "A bard" });
-  });
-
-  it("leaves the voice alone when it was not touched", async () => {
-    const user = userEvent.setup();
-    await openEditor(user);
-
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.updateStoryline).toHaveBeenCalled());
-    expect(api.updateCampaign).not.toHaveBeenCalled();
   });
 
   it("says it is saving", async () => {

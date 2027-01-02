@@ -527,6 +527,7 @@ async def _compose(
         campaign_service,
         llm_service,
         settings_service,
+        summary_style,
         summary_writer,
         transcript_assembly,
     )
@@ -620,6 +621,9 @@ async def _compose(
             target=llm_cfg,
             record=record,
             missing_ranges=missing_ranges,
+            # The campaign's as they are now, which is how an older summary
+            # comes to use settings changed since (#1869).
+            style=summary_style.of(campaign),
         )
     if not (summary or "").strip():
         raise RecomposeError(
@@ -661,6 +665,8 @@ def _persist_run(
         transcription_losses=record.transcription_losses,
         beats_collapsed=source.beats_collapsed,
         hook_dropped=bool(record.hook_dropped),
+        summary_length=record.style.length if record.style else None,
+        summary_instructions=record.style.instructions if record.style else None,
         recomposed_from_run_id=source.id,
         corrected_by_id=corrected_by_id,
         previous_summary=session.summary,

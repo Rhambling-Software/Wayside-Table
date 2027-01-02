@@ -33,7 +33,7 @@ from app.schemas.session_beat import (
     SessionEventLogResponse,
     SummarisationRunResponse,
 )
-from app.services import beat_service
+from app.services import beat_service, summary_style
 
 
 async def list_runs(db: AsyncSession, session_id: uuid.UUID) -> list[SummarisationRun]:
@@ -291,6 +291,7 @@ def to_response(
     """Render one run, resolving every citation against *transcript*."""
     index = beat_service.build_transcript_index(transcript or "")
     beats = sorted(run.beats, key=lambda b: (b.t_start, b.t_end))
+    style = summary_style.of(run)
     return SummarisationRunResponse(
         id=run.id,
         created_at=run.created_at,
@@ -316,6 +317,8 @@ def to_response(
         # As stored (#588, #595): null for a run that never extracted beats.
         beats_collapsed=run.beats_collapsed,
         hook_dropped=run.hook_dropped,
+        summary_length=style.length,
+        summary_instructions=style.instructions,
         # Which field the campaign's names rode in on (#577), as stored. The
         # switch that chose it is an environment variable, so re-deriving it
         # here would answer for today's setting rather than for this run's.

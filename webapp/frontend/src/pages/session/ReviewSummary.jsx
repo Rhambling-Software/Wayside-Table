@@ -119,6 +119,12 @@ function RewriteLine({ rewrite }) {
   return null;
 }
 
+/** What the summary on show was written with (#1869): a GM's to read. */
+function writtenWith({ summary_length: length, summary_instructions: said }) {
+  const name = { short: "Short", long: "Long" }[length] ?? "Standard length";
+  return said ? `${name}. “${said}”` : `${name}, no instructions`;
+}
+
 export default function ReviewSummary({
   session,
   me,
@@ -128,6 +134,7 @@ export default function ReviewSummary({
   rewrite,
   summarize = {},
   versions,
+  run,
   onChanged,
   onPutBack,
   onWithdraw,
@@ -156,6 +163,11 @@ export default function ReviewSummary({
     from.begin(fresh.summary ?? "", fresh.updated_at);
     save.run(fresh.updated_at);
   };
+
+  // Only for a summary the model wrote and nobody changed since: an edit, or an
+  // older version put back, is not what the latest run wrote.
+  const showing = versions.value?.find((v) => v.showing)?.source;
+  const wrote = ["pipeline", "rewrite"].includes(showing) ? run : null;
 
   const busyWhy = running ? "Not while the summary is being rewritten." : undefined;
 
@@ -194,6 +206,27 @@ export default function ReviewSummary({
           {!summarize.offered && summarize.reason ? ` ${summarize.reason}` : ""}
         </Banner>
       )}
+
+      {wrote?.summary_settings_changed &&
+        !approved &&
+        !rewrite.off &&
+        !rewrite.why &&
+        !working &&
+        !running &&
+        !editing && (
+          <Banner
+            kind="quiet"
+            className="sess-rev__failed"
+            title="This campaign’s summary settings have changed"
+            actions={
+              <Button size="sm" busy={rewrite.busy && !rewrite.startFailed} onClick={rewrite.ask}>
+                Rewrite from the events
+              </Button>
+            }
+          >
+            Rewrite this summary to use them.
+          </Banner>
+        )}
 
       {editing ? (
         <>
@@ -251,6 +284,10 @@ export default function ReviewSummary({
         <Plate text={text} links={session.summary_links} />
       ) : (
         <p className="muted sess-read__none">No summary yet.</p>
+      )}
+
+      {wrote && text && !working && !editing && (
+        <p className="form__hint sess-rev__with">{writtenWith(wrote)}</p>
       )}
 
       {approve.place === "summary" && approve.failed && !editing && (

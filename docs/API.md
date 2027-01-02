@@ -1148,7 +1148,6 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
   "notification_channel_id": "string | null",
   "recap_email_enabled": "boolean | null",
   "journal_entry_enabled": "boolean | null",
-  "narrative_style": "string | null",
   "transcription_language": "string | null",
   "template": "weekly | biweekly_vote | null",
   "one_shot": "{\"when\": \"datetime | null\", \"when_text\": \"string | null\"} | null"
@@ -1160,10 +1159,10 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
 - `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values, each at most 43200 (30 days).
   `null` means the usual three (7 days, 24 hours and 1 hour), and `[]` means no reminders (#1638).
 - `timezone` must be a zone name Wayside Table knows (`Europe/London`), or empty for none; anything else is a `422` (#1637).
-- **Every setting listed above is applied** (#743). Eight of them (
+- **Every setting listed above is applied** (#743). Seven of them (
   `guild_id`, `notification_channel_id`, `vote_notification_mode`,
   `vote_auto_close_hours`, `recap_email_enabled`, `journal_entry_enabled`,
-  `narrative_style`, `transcription_language`) were accepted and validated but
+  `transcription_language`) were accepted and validated but
   silently dropped until this release, so a GM who set the notification channel
   on the create form had to set it again in Settings. Each is validated by the
   same rules `PATCH` uses. An explicit `null` for `recap_email_enabled` or
@@ -1278,9 +1277,16 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 {
   "quorum_min_players": "integer >= 1 | null",
   "recording_start_window_minutes": "integer 0–1440",
+  "summary_length": "short | standard | long",
+  "summary_instructions": "string, at most 500 characters | null",
   "voice_channel_id": "string | null"
 }
 ```
+
+`summary_length` and `summary_instructions` (#1869) are how the campaign's
+summaries are written: new ones, and one rewritten from its events. Empty
+instructions are none. `summary_instructions` comes back to GMs only and is
+`null` for everyone else. They replace `narrative_style`, which nothing read.
 
 A setting that always has a value, such as `name` or `recording_chime`, can be
 left out but not sent as `null` (`422`). Changing `guild_id` or
@@ -3453,6 +3459,9 @@ same audio is a real use case, not noise to be collapsed away.
     },
     "name_snaps": {"Viq": 22, "Idani": 5},
     "vocabulary_style": "hotwords",
+    "summary_length": "standard",
+    "summary_instructions": "string | null",
+    "summary_settings_changed": false,
     "windows_failed": [3],
     "truncated": false,
     "speaker_legend": [],
@@ -3565,6 +3574,8 @@ this summary made of" case, without a client fetching every historical run
 to answer it. Requires GM role.
 
 **Response `200`:** One run object, same shape as an entry in the list above.
+`summary_settings_changed` is worked out here only: `true` when the campaign now
+asks for another length or other instructions than this run was written with.
 
 **Error responses:**
 - `404`: No summarization run has been recorded for this session (sessions summarized before this was tracked have none)
@@ -3578,8 +3589,8 @@ and in chronological order (#568). Requires campaign membership: see the
 visibility note below.
 
 This is the complete counterpart to `sessions.summary`. The summary is composed
-from at most 30 events, because `COMPOSE_SYSTEM_PROMPT` asks for both "3-6
-paragraphs" and (since #423) "every event in the list must be represented", and
+from at most 36 events (14 for a short summary, 60 for a long one, #1869),
+because `COMPOSE_SYSTEM_PROMPT` asks for both "3-7 paragraphs" and (since #423) "every event in the list must be represented", and
 those only agree while a session yields a few dozen. On one measured session the
 local model verified 59 events and compose left 12 out; hosted models verified 84
 to 93 and wrote 10,000-character "summaries" nobody would skim. Capping the prose

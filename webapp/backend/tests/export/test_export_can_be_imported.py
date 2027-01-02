@@ -242,7 +242,6 @@ def test_versions_go_oldest_first_and_transcripts_before_summaries():
         ("vote_auto_close_hours", 10**12),
         ("vote_notification_mode", "z"),
         ("description", 5),
-        ("narrative_style", {"a": 1}),
     ],
 )
 async def test_a_setting_the_form_would_refuse_is_left_at_its_default(
@@ -258,13 +257,52 @@ async def test_a_setting_the_form_would_refuse_is_left_at_its_default(
     assert await stored({"name": "X", key: value}) == await stored({"name": "Y"})
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        # A file from before #1869: its Voice becomes the instructions.
+        (
+            {"narrative_style": " A bard "},
+            ("standard", "Write in this style: A bard"),
+        ),
+        (
+            {"setup_settings": {"narrative_style": "A bard"}},
+            ("standard", "Write in this style: A bard"),
+        ),
+        ({"narrative_style": {"a": 1}}, ("standard", None)),
+        ({"narrative_style": "  "}, ("standard", None)),
+        (
+            {
+                "setup_settings": {
+                    "summary_length": "long",
+                    "summary_instructions": "Present tense.",
+                }
+            },
+            ("long", "Present tense."),
+        ),
+        (
+            {
+                "setup_settings": {
+                    "summary_length": "epic",
+                    "summary_instructions": "x" * 501,
+                }
+            },
+            ("standard", None),
+        ),
+    ],
+)
+async def test_how_summaries_are_written_comes_back(api, world, db, given, kept):
+    data = {"schema_version": "21", "campaign": {"name": "X", **given}}
+    campaign = await db.get(Campaign, await _import(api, _zip(data)))
+    assert (campaign.summary_length, campaign.summary_instructions) == kept
+
+
 async def test_good_settings_are_kept(api, world, db):
     settings = {
         "timezone": "Europe/Oslo",
         "reminder_offsets_minutes": [120, 30],
         "vote_auto_close_hours": 48,
         "description": "A long road.",
-        "narrative_style": "Dry and brief",
     }
     data = {"schema_version": "21", "campaign": {"name": "X", **settings}}
     campaign = await db.get(Campaign, await _import(api, _zip(data)))

@@ -806,10 +806,10 @@ re-running the scan by hand.
 - **Never add a `volumes:` entry with a host path to `docker-compose.e2e.yml`.**
   See "Nothing is mounted from the host" above; a test enforces it. If you want
   one for a local loop, it belongs in `docker-compose.e2e.dev.yml`.
-- **`POST /api/campaigns` accepts eight fields and silently drops them.**
+- **`POST /api/campaigns` accepts seven fields and silently drops them.**
   `CampaignCreate` declares `guild_id`, `notification_channel_id`,
   `vote_notification_mode`, `vote_auto_close_hours`, `recap_email_enabled`,
-  `journal_entry_enabled`, `narrative_style` and `transcription_language`;
+  `journal_entry_enabled` and `transcription_language`;
   `campaign_service.create_campaign` copies only name, game system, description,
   webhook, timezone and reminder offsets onto the row. A create that looks like
   it connected Discord leaves the campaign with no guild. The seed therefore

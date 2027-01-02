@@ -514,6 +514,57 @@ describe("Recording · after a session", () => {
 
 /* ── The cap ──────────────────────────────────────────────────────────────── */
 
+describe("Recording · how summaries are written (#1869)", () => {
+  it("starts at the standard length with no instructions", async () => {
+    renderPage();
+    await settled();
+    expect(screen.getByRole("radio", { name: "Standard" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Instructions")).toHaveValue("");
+    expect(screen.getByLabelText("Instructions")).toHaveAccessibleDescription(
+      "0 of 500. They can change the style and what gets the most space, but not what happened, who did it, or anyone’s pronouns.",
+    );
+  });
+
+  it("saves the two, and nothing else", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await settled();
+    await user.click(screen.getByRole("radio", { name: "Short" }));
+    await user.type(screen.getByLabelText("Instructions"), "Present tense. ");
+    expect(screen.getByText("15 of 500")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, {
+        summary_length: "short",
+        summary_instructions: "Present tense.",
+      }),
+    );
+  });
+
+  it("clears instructions that were there", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ summary_length: "long", summary_instructions: "Write in this style: A bard" }),
+    );
+    renderPage();
+    await settled();
+    expect(screen.getByRole("radio", { name: "Long" })).toHaveAttribute("aria-checked", "true");
+    await user.clear(screen.getByLabelText("Instructions"));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, { summary_instructions: null }),
+    );
+  });
+
+  it("is not there while AI features are off", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ ai_enabled: false }));
+    api.fetchAiFeatures.mockResolvedValue({ on: false, recordings: false });
+    renderPage();
+    await settled();
+    expect(screen.queryByLabelText("Instructions")).toBeNull();
+  });
+});
+
 describe("Recording · the cap, in each of its states (IS-312)", () => {
   it("names the instance's own and the room above it while using its own value", async () => {
     renderPage();

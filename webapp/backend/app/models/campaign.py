@@ -72,6 +72,9 @@ DND5E_RULES: tuple[str, ...] = ("2024", "2014")
 #: vote. TEXT + CHECK, default the GM.
 LINE_OF_THE_NIGHT_MODES: tuple[str, ...] = ("gm", "vote")
 
+#: How long a campaign's summaries are (#1869). TEXT + CHECK.
+SUMMARY_LENGTHS: tuple[str, ...] = ("short", "standard", "long")
+
 
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
@@ -131,6 +134,10 @@ class Campaign(Base):
         CheckConstraint(
             _in_list("dnd5e_rules", DND5E_RULES),
             name="ck_campaigns_dnd5e_rules",
+        ),
+        CheckConstraint(
+            _in_list("summary_length", SUMMARY_LENGTHS),
+            name="ck_campaigns_summary_length",
         ),
         CheckConstraint(
             _in_list("line_of_the_night_mode", LINE_OF_THE_NIGHT_MODES),
@@ -270,7 +277,12 @@ class Campaign(Base):
     media_add_mode: Mapped[str] = mapped_column(
         Text, nullable=False, default="editors", server_default="editors"
     )
-    narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How its summaries are written (#1869); see app.services.summary_style.
+    # The instructions are the GMs' alone: they can name what players don't know.
+    summary_length: Mapped[str] = mapped_column(
+        Text, nullable=False, default="standard", server_default="standard"
+    )
+    summary_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How characters level (D204, lane 11); see ADVANCEMENT_MODES.
     advancement: Mapped[str] = mapped_column(
         Text, nullable=False, default="xp", server_default="xp"
