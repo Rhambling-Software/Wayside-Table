@@ -533,6 +533,8 @@ def reduce(
         "xp_awards": [],
         "gold_entries": [],
         "table_rules": data.get("table_rules", []) if options.include_safety else [],
+        # The GMs wrote them to use again (#1858).
+        "random_tables": data.get("random_tables", []),
         "discussions": [],
     }
     if atlas is not None:

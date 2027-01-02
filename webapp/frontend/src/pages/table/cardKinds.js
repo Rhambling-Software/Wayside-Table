@@ -40,7 +40,7 @@ const ENTRY_KINDS = {
 /** A generator's tool, as the thing it made. */
 const TOOL_KINDS = {
   instant_npc: "NPC",
-  npc_voice: "Voice cues",
+  npc_voice: "Voice",
   rumor: "Rumors",
   random_table: "Random table",
   loot_parcel: "Loot",

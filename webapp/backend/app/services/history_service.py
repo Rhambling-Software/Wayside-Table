@@ -86,7 +86,7 @@ def run_label(run: GenerationResult, session: Session | None) -> str:
     elif tool == "next_beat":
         label = output.get("beat") or ""
     elif tool == "npc_voice":
-        label = "Voice cues"
+        label = "NPC voice"
     elif tool == "series_titles":
         label = "Title suggestions"
     return _cut(label) or tool.replace("_", " ").capitalize()

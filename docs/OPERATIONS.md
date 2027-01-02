@@ -3061,6 +3061,7 @@ them. They are far past real use.
 | XP awards | 50,000 |
 | Gold entries | 50,000 |
 | Lines and veils | 1,000 |
+| Random tables | 200 |
 | Story arcs | 1,000 |
 | Discussions | 10,000 |
 | Discussion posts | 100,000 |

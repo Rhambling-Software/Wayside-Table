@@ -1,0 +1,1 @@
+- **[webapp] NPCs, voices and random tables in Prep work without AI,** from lists written for Wayside Table. They answer at once, and "Change" replaces 1 line and keeps the rest. GMs can add random tables of their own, which go along in an export or a copy of the campaign. With AI on, "Make one with AI" is the second button. (#1858)

@@ -109,6 +109,7 @@ export function generationPreviewText(output) {
       o.occupation && `Occupation: ${o.occupation}`,
       o.want && `Wants: ${o.want}`,
       o.secret && `Secret: ${o.secret}`,
+      o.look && `Looks: ${o.look}`,
       o.voice_cue && `Voice: ${o.voice_cue}`,
     ]
       .filter(Boolean)

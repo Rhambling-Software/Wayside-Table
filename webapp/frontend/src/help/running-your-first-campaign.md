@@ -129,7 +129,7 @@ Wayside Table warns you when a confirmed session looks like it will fall short.
 **Prep** in the nav bar, once you’re inside a campaign. This is the GM
 workspace, and it is entirely private to GMs.
 
-It holds AI tools that use *your* campaign: read-aloud descriptions, rumor mills, random tables, loot parcels, instant NPCs, NPC voice cues, session prep sheets and story-arc suggestions. It also has an arc board, a beat planner, and **Quests** for the plot threads you’ve left open. Nothing these tools make becomes part of your campaign on its own. You review everything and decide what to keep.
+It makes names, NPCs and voices, and has random tables to roll on and room for your own. Those work without AI. With AI on, it also writes read-aloud descriptions, rumors, loot, session prep sheets and story-arc suggestions from *your* campaign. It also has an arc board, a beat planner, and **Quests** for the plot threads you’ve left open. Nothing these tools make becomes part of your campaign on its own. You review everything and decide what to keep.
 
 These tools need an LLM set up for the server or the campaign. Without one, the page shows an error.
 

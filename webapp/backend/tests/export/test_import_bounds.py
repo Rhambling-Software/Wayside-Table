@@ -224,6 +224,10 @@ def holding(kind: str, n: int) -> dict:
             data["table_rules"] = [
                 {"kind": "line", "text": f"Line {i}"} for i in range(n)
             ]
+        case "random_tables":
+            data["random_tables"] = [
+                {"name": f"Table {i}", "results": ["A"]} for i in range(n)
+            ]
         case "story_arcs":
             data["story_arcs"] = {
                 "arcs": [{"key": f"arc{i}", "title": f"Arc {i}"} for i in range(n)]
@@ -741,6 +745,7 @@ def everything() -> dict:
     data["xp_awards"] = [{"amount": 10}]
     data["gold_entries"] = [{"amount": "2"}]
     data["table_rules"] = [{"kind": "line", "text": "No spiders"}]
+    data["random_tables"] = [{"name": "Trouble", "results": ["A bell"]}]
     data["discussions"] = [
         {"kind": "question", "title": "Why?", "posts": [{"body": "a"}, {"body": "b"}]}
     ]

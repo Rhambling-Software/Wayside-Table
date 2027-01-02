@@ -294,8 +294,8 @@ export const TOOL_LABELS = {
   // section is what it is called. "Session Prep" was the tool, the tab and the
   // page all at once.
   session_prep: THE_PLAN,
-  instant_npc: "Instant NPC",
-  npc_voice: "NPC voice cues",
+  instant_npc: "NPC",
+  npc_voice: "NPC voice",
   series_titles: "Series titles",
   arc_suggester: "Arc suggester",
 

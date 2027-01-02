@@ -42,6 +42,12 @@ vi.mock("../../api/workbench.js", () => ({
   fetchWorkbenchResult: vi.fn(),
   triggerWorkbenchPrefetch: vi.fn(() => Promise.resolve({})),
 }));
+vi.mock("../../api/prepLists.js", () => ({
+  makeNpc: vi.fn(),
+  fetchTables: vi.fn(() =>
+    Promise.resolve({ own: [], written: [{ id: "road", name: "On the road", results: ["A cart"] }] }),
+  ),
+}));
 vi.mock("../../api/campaigns.js", () => ({
   fetchLoreEntries: vi.fn(() => Promise.resolve([])),
   fetchLoreEntriesPage: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
@@ -395,7 +401,15 @@ describe("AI features, on Prep", () => {
     renderAt();
     await screen.findByText("The Amberwake Accord · for the GM");
     expect(tools().getByRole("button", { name: /^Names/ })).toBeInTheDocument();
-    expect(tools().queryByRole("button", { name: /^(NPCs|Improv)/ })).toBeNull();
+    // What needs no AI is still in them (#1858).
+    await userEvent.click(tools().getByRole("button", { name: /^NPCs/ }));
+    expect(tools().getByRole("button", { name: "Make an NPC" })).toBeInTheDocument();
+    expect(tools().queryByRole("button", { name: /with AI/ })).toBeNull();
+    await userEvent.click(tools().getByRole("button", { name: /^Improv/ }));
+    expect(await tools().findByRole("button", { name: "Roll" })).toBeInTheDocument();
+    expect(tools().queryByRole("button", { name: /Read-aloud|Loot|Rumors/ })).toBeNull();
+    await userEvent.click(tools().getByRole("button", { name: "New table" }));
+    expect(tools().queryByRole("button", { name: /with AI/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Suggest arcs" })).toBeNull();
   });
 
@@ -404,8 +418,12 @@ describe("AI features, on Prep", () => {
     renderAt();
     await screen.findByText("The Amberwake Accord · for the GM");
     expect(screen.getAllByText(/AI features need something\. Ask Dana\./)).toHaveLength(1);
-    expect(tools().getByRole("button", { name: /^NPCs/ })).toBeDisabled();
-    expect(tools().getByRole("button", { name: /^Improv/ })).toBeDisabled();
+    await userEvent.click(tools().getByRole("button", { name: /^NPCs/ }));
+    expect(tools().getByRole("button", { name: "Make an NPC" })).toBeEnabled();
+    expect(tools().getByRole("button", { name: "Make one with AI" })).toBeDisabled();
+    await userEvent.click(tools().getByRole("button", { name: /^Improv/ }));
+    expect(tools().getByRole("button", { name: "Random table" })).toBeEnabled();
+    expect(tools().getByRole("button", { name: "Loot" })).toBeDisabled();
     expect(tools().getByRole("button", { name: /^Names/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Suggest arcs" })).toBeDisabled();
   });

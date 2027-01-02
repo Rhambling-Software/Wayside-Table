@@ -4,7 +4,7 @@
  *
  *   Insert into sheet   kept in this sheet, for good (D39) — the primary
  *   Add to shelf        this session's shelf, in a scene or none (IS-341)
- *   Append to X         only when an article was the subject (PR-141)
+ *   Add to X’s page     only when an article was the subject (PR-141)
  *   Save to the wiki    a new article: a title and a kind (PR-140)
  *   Copy                "Copied" (PR-142)
  *
@@ -137,16 +137,17 @@ function AppendTo({ target, text }) {
   if (state === "failed") return <Failed onRetry={append}>{target.title} has a draft waiting already, or Wayside Table couldn’t save it.</Failed>;
   return (
     <Button size="sm" busy={state === "busy"} onClick={append}>
-      Append to {target.title}
+      Add to {target.title}’s page
     </Button>
   );
 }
 
 /**
  * Insert into sheet and Add to shelf for one run: what every tool's row
- * starts with, and what Names and Rumours use for the whole set.
+ * starts with, and what Names and Rumours use for the whole set. `makeRun` is
+ * for what isn't a run until it is kept (a written table, #1858).
  */
-export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }) {
+export function KeepIt({ runId, makeRun = null, what, all = false, shelfLabel = "Add to shelf" }) {
   const ctx = usePrepTools();
   const { insert, addToShelf, scenes, newScene } = ctx;
   const words = keepWords(ctx);
@@ -158,7 +159,7 @@ export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }
   const doInsert = async () => {
     setKept("busy");
     try {
-      await insert({ kind: "generation", generation_result_id: runId });
+      await insert({ kind: "generation", generation_result_id: runId ?? (await makeRun()) });
       setKept("done");
     } catch {
       setKept("failed");
@@ -168,14 +169,14 @@ export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }
     setScene(sceneId);
     setShelved("busy");
     try {
-      await addToShelf({ card_kind: "generation", generation_result_id: runId, scene_id: sceneId });
+      await addToShelf({ card_kind: "generation", generation_result_id: runId ?? (await makeRun()), scene_id: sceneId });
       setShelved("done");
     } catch {
       setShelved("failed");
     }
   };
 
-  if (!runId) return null;
+  if (!runId && !makeRun) return null;
   return (
     <>
       {kept === "done" ? (
@@ -213,10 +214,10 @@ export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }
  * pronouns, facts and GM block). `children` go before Save to the wiki — Instant NPC's "Save as a page,
  * with a block" (IS-432).
  */
-export function ResultActions({ runId, what, text, title, kind, append = null, wiki = true, copy = true, wikiFields = null, children }) {
+export function ResultActions({ runId, makeRun = null, what, text, title, kind, append = null, wiki = true, copy = true, wikiFields = null, children }) {
   return (
     <div className="drawer__acts res__acts">
-      <KeepIt runId={runId} what={what} />
+      <KeepIt runId={runId} makeRun={makeRun} what={what} />
       {append && <AppendTo target={append} text={text} />}
       {children}
       {wiki && <SaveToWiki text={text} title={title} kind={kind} fields={wikiFields} />}

@@ -15,10 +15,12 @@ import { Button, CopyButton } from "../../../ui/index.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { createLoot } from "../../../api/loot.js";
 import { createQuestPage } from "../../../api/planning.js";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, SelectField, TextField, ToolChips } from "./bits.jsx";
 import { Done, KeepIt, ResultActions } from "./ResultActions.jsx";
 import { keepWords, usePrepTools } from "./PrepTools.jsx";
+import { RandomTable } from "./RandomTables.jsx";
 import { useToolRun } from "./useToolRun.js";
 
 export const IMPROV_TOOLS = [
@@ -39,7 +41,6 @@ const TONES = [
   { value: "tense", label: "Tense" },
   { value: "comedic", label: "Comedic" },
 ];
-const DICE = [6, 12, 20].map((n) => ({ value: String(n), label: `d${n}` }));
 
 function Go({ run, label, onGo }) {
   return (
@@ -61,7 +62,7 @@ function ReadAloud({ initialRun }) {
   const [tone, setTone] = useState(p.tone ?? "");
   const [error, setError] = useState(null);
   // What the result on screen was made from. The fields above can have moved on
-  // since (#1752), and its name and "Append to…" must not follow them.
+  // since (#1752), and its name and "Add to…" must not follow them.
   const [madeFrom, setMadeFrom] = useState({ subject: p.subject ?? "", entry: null });
   const run = useToolRun({ campaignId, sessionId, toolId: "description", initialRun });
 
@@ -105,68 +106,6 @@ function ReadAloud({ initialRun }) {
             title={what}
             append={madeFrom.entry ? { entryId: madeFrom.entry.id, title: madeFrom.entry.title } : null}
           />
-        </>
-      )}
-    </>
-  );
-}
-
-/* ── Random table (PR-123 to PR-129) ───────────────────────────────────── */
-
-function RandomTable({ initialRun }) {
-  const { campaignId, sessionId } = usePrepTools();
-  const p = initialRun?.params ?? {};
-  const [prompt, setPrompt] = useState(p.prompt ?? "");
-  const [die, setDie] = useState(String(p.die_size ?? 6));
-  const [entries, setEntries] = useState([]);
-  const [error, setError] = useState(null);
-  const [madeFrom, setMadeFrom] = useState(p.prompt ?? "");
-  const run = useToolRun({ campaignId, sessionId, toolId: "random_table", initialRun });
-
-  const go = () => {
-    if (!prompt.trim()) {
-      setError("Say what the table is of.");
-      return;
-    }
-    setError(null);
-    setMadeFrom(prompt.trim());
-    run.go({
-      prompt: prompt.trim(),
-      die_size: Number(die),
-      ...(entries.length ? { entry_ids: entries.map((e) => e.id) } : {}),
-    });
-  };
-  const rows = run.output?.entries ?? [];
-  const text = rows.map((e) => `${e.roll}. ${e.text}`).join("\n");
-  const what = madeFrom || "Random table";
-  return (
-    <>
-      <TextField label="A table of" value={prompt} onChange={setPrompt} error={error} placeholder="what the surveyors want" />
-      <SelectField label="Die" value={die} onChange={setDie} options={DICE} />
-      <ArticlePicker campaignId={campaignId} label="Grounded in" value={entries} onChange={setEntries} multiple />
-      <Go run={run} label="Roll it up" onGo={go} />
-      <RunState run={run} onRetry={go} />
-      {run.status === "done" && (
-        <>
-          <div className="drawer__res">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th scope="col">d{run.output?.die_size ?? die}</th>
-                  <th scope="col">{what}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((e) => (
-                  <tr key={e.roll}>
-                    <td>{e.roll}</td>
-                    <td>{e.text}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ResultActions runId={run.runId} what={what} text={text} title={what} kind="document" />
         </>
       )}
     </>
@@ -396,12 +335,20 @@ function Rumours({ initialRun }) {
 const TOOLS = { description: ReadAloud, random_table: RandomTable, loot_parcel: Loot, rumor: Rumours };
 
 export function ImprovDrawer({ tool, onTool, reopen }) {
-  const Tool = TOOLS[tool] ?? ReadAloud;
-  const run = reopen?.tool_id === tool ? reopen : null;
+  const { campaignId } = usePrepTools();
+  const ai = useCampaignAi(campaignId);
+  // Random tables need no AI. The rest go with the campaign's switch (#1857).
+  const tools = IMPROV_TOOLS.filter((t) => ai.on || t.id === "random_table").map((t) => ({
+    ...t,
+    disabled: Boolean(ai.writing) && t.id !== "random_table",
+  }));
+  const shown = tools.some((t) => t.id === tool && !t.disabled) ? tool : "random_table";
+  const Tool = TOOLS[shown];
+  const run = reopen?.tool_id === shown ? reopen : null;
   return (
     <>
-      <ToolChips label="Improv tools" tools={IMPROV_TOOLS} value={tool} onChange={onTool} />
-      <Tool key={`${tool}:${run?.id ?? "new"}`} initialRun={run} />
+      {tools.length > 1 && <ToolChips label="Improv tools" tools={tools} value={shown} onChange={onTool} />}
+      <Tool key={`${shown}:${run?.id ?? "new"}`} initialRun={run} />
     </>
   );
 }

@@ -199,6 +199,7 @@ from app.models.fact_suggestion import (
     FactSuggestion as FactSuggestion,
 )  # noqa: F401
 
+from app.models.campaign_table import CampaignTable as CampaignTable  # noqa: F401
 from app.models.name_offer import NameOffer as NameOffer  # noqa: F401
 
 from app.models.foundry import (

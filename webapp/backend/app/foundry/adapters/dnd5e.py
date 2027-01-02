@@ -826,6 +826,8 @@ class Dnd5eAdapter:
             public.append(_row("Pronouns", source.pronouns))
         if source.want:
             public.append(_row("Wants", source.want))
+        if source.look:
+            public.append(_row("Looks", source.look))
         if source.voice_cue:
             public.append(_row("Voice", source.voice_cue))
         if source.summary_md:

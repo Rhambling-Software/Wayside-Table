@@ -205,6 +205,11 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
               <b>Secret</b> {o.secret}
             </p>
           )}
+          {o.look && (
+            <p>
+              <b>Looks</b> {o.look}
+            </p>
+          )}
           {o.voice_cue && (
             <p>
               <b>Voice</b> {o.voice_cue}

@@ -32,6 +32,7 @@ from sqlalchemy import select
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ai_settings import CampaignAiSettings
+from app.models.campaign_table import CampaignTable
 from app.models.campaign_invite import CampaignInvite
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.lore_entry import (
@@ -462,6 +463,7 @@ ALLOWED = {
     "xp_awards",
     "gold_entries",
     "table_rules",
+    "random_tables",
     "discussions",
     "atlas",
 }
@@ -558,6 +560,34 @@ async def test_lines_and_veils_travel_only_when_asked(api, world, db):
     )
     assert off["table_rules"] == []
     assert [r["text"] for r in on["table_rules"]] == ["Harm to children"]
+
+
+async def test_the_gms_random_tables_come_along(api, world, db):
+    """In an export, in a copy, and back out of either (#1858)."""
+    table = CampaignTable(
+        campaign_id=world.campaign.id, name="Trouble", results=["A bell", "A goat"]
+    )
+    db.add(table)
+    await db.flush()
+    res = await _setup_file(api, world, pages=[])
+    _, data = _opened(res.content)
+    assert data["random_tables"] == [
+        {"name": "Trouble", "results": ["A bell", "A goat"]}
+    ]
+
+    done = import_answer(
+        await api(
+            "kit",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("setup.zip", res.content, "application/zip")},
+        )
+    )
+    new_id = uuid.UUID(done.json()["id"])
+    (came,) = await db.scalars(
+        select(CampaignTable).where(CampaignTable.campaign_id == new_id)
+    )
+    assert (came.name, came.results) == ("Trouble", ["A bell", "A goat"])
 
 
 # ── The file: inside a copied page (T3) ──────────────────────────────────────

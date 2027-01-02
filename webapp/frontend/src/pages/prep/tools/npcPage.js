@@ -26,9 +26,11 @@ export function oneLine(value, { alone = true } = {}) {
 export function npcPage(n) {
   // After "Voice: " it is not at the start of a line, so it needs no escape.
   const voice = oneLine(n.voice_cue, { alone: false });
+  const look = oneLine(n.look);
   const want = oneLine(n.want);
   const secret = oneLine(n.secret);
   const sections = [
+    look && `## Appearance\n\n${look}`,
     voice && `## Personality\n\nVoice: ${voice}`,
     want && `## Wants\n\n${want}`,
     secret && `:::gm\n## Secrets\n\n${secret}\n\n:::`,

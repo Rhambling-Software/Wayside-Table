@@ -170,6 +170,53 @@
   align-items: center;
   gap: var(--sp-2);
 }
+/* A made NPC's or voice's lines, each with Change (#1858). */
+.qb-prep .parts,
+.qb-prep .roll {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-prep .parts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  border-top: 1px solid var(--rule);
+}
+.qb-prep .drawer__res > .parts:first-child li:first-child {
+  border-top: 0;
+}
+.qb-prep .parts li > .btn {
+  flex: none;
+}
+/* A random table, and the result rolled. */
+.qb-prep .roll li {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.qb-prep .roll li.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-radius: var(--r-2);
+}
+.qb-prep .roll__said:empty {
+  display: none;
+}
+.qb-prep .tform {
+  display: grid;
+  gap: var(--sp-3);
+}
+.qb-prep .tform__h {
+  margin: 0;
+}
 .qb-prep .drawer__rows {
   display: grid;
   gap: var(--sp-3);

@@ -54,6 +54,7 @@ class GenericAdapter:
             ("Occupation", source.occupation),
             ("Pronouns", source.pronouns),
             ("Wants", source.want),
+            ("Looks", source.look),
             ("Voice", source.voice_cue),
         ):
             if value:

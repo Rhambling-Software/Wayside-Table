@@ -92,6 +92,7 @@ from app.routers import (
     users,
     votes,
     wiki_tools,
+    prep_lists,
     workbench,
     world_calendar,
 )
@@ -260,6 +261,7 @@ for part in (
     campaign_export,
     campaign_ai,
     workbench,
+    prep_lists,
     ledger,
     lore_links,
     wiki_tools,

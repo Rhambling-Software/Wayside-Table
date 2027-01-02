@@ -6383,6 +6383,23 @@ The parsers stay tolerant, so a provider that ignores a schema still works.
   `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC
   run. A cold draw's batch is still recorded as the run that spent the tokens.
 
+### Prep without AI: NPCs, voices and random tables (#1858)
+
+GM only. Drawn from lists that come with Wayside Table, so these work with no AI and use no tokens. An NPC, a voice or a kept table is a run like any other tool's: it can be put in a sheet, on the shelf, sent to Foundry (an NPC) and found in History. `npc`, `voice` and `keep` take an optional `?session_id=`.
+
+| Route | Who | What |
+|---|---|---|
+| `POST /api/campaigns/{campaign_id}/prep-lists/npc` | GM | Makes an NPC: an `instant_npc` run with 1 NPC (`name`, `pronouns`, `occupation`, `want`, `secret`, `look`, `voice_cue`). |
+| `POST /api/campaigns/{campaign_id}/prep-lists/voice` | GM | Makes a voice for the NPC page in `{"entry_id"}`: an `npc_voice` run (`speech`, `habit`, `says`, and the same as `cues`). |
+| `POST /api/campaigns/{campaign_id}/prep-lists/runs/{result_id}/change` | GM | Replaces the line in `{"field"}` with another and keeps the rest. |
+| `GET /api/campaigns/{campaign_id}/prep-lists/tables` | GM | `{"own", "written"}`: the campaign's own tables and the ones that come with Wayside Table, each `{"id", "name", "results"}`. |
+| `POST /api/campaigns/{campaign_id}/prep-lists/tables` | GM | `201`. Adds a table: `{"name", "results"}`, up to 200 results of 300 characters, and 200 tables in a campaign. |
+| `PUT /api/campaigns/{campaign_id}/prep-lists/tables/{table_id}` | GM | Saves a table of the campaign's own. |
+| `DELETE /api/campaigns/{campaign_id}/prep-lists/tables/{table_id}` | GM | `204`. Deletes one. It can't be restored. |
+| `POST /api/campaigns/{campaign_id}/prep-lists/tables/{table_id}/keep` | GM | The table as a `random_table` run, for a sheet or a shelf. |
+
+An export carries the campaign's own tables as `random_tables`, and a copy of the campaign takes them.
+
 ### `POST /api/campaigns/{campaign_id}/workbench/{tool_id}/draw`
 
 Draws one ready-made result from a tool's pool, with no wait for the model. When the pool runs low, Wayside Table queues a refill. When the pool is empty, it generates a batch right away, returns one, and keeps the rest. Every draw is recorded as a one-item run in Workbench history.

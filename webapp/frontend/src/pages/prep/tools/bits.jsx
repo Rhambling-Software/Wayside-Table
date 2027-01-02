@@ -97,6 +97,7 @@ export function ToolChips({ tools, value, onChange, label }) {
           type="button"
           className="chip chip--btn"
           aria-pressed={value === t.id}
+          disabled={t.disabled}
           onClick={() => onChange(t.id)}
         >
           {t.label}

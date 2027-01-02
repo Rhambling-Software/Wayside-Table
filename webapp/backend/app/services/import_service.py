@@ -151,6 +151,7 @@ from app.services import (
     files_service,
     image_service,
     import_bounds,
+    prep_lists_service,
     versions_archive,
     wiki_facts,
     wiki_text,
@@ -809,6 +810,7 @@ async def import_campaign(
     gold_data = _live(data, "gold_entries")
     # A removed line is an undo, not a rule, so one marked removed stays out.
     rules_data = _live(data, "table_rules", archive_bin.REMOVED_MARKS)
+    tables_data = _live(data, "random_tables")
     wiki_data = data.get("wiki")
 
     name = _require(campaign_data, "name", "campaign")
@@ -832,6 +834,7 @@ async def import_campaign(
     counts.add("xp_awards", size(xp_data))
     counts.add("gold", size(gold_data))
     counts.add("table_rules", size(rules_data))
+    counts.add("random_tables", size(tables_data))
     import_bounds.refuse_over(counts)
     for s in sessions_data if isinstance(sessions_data, list) else []:
         if not isinstance(s, dict):
@@ -2054,6 +2057,9 @@ async def import_campaign(
             )
         )
         await written.more()
+
+    # The GMs' own random tables (#1858).
+    db.add_all(prep_lists_service.rows_from_file(campaign.id, tables_data))
 
     # The table's lines and veils (v12, #121), written by the importer, who is
     # the GM. A kind this version doesn't know, or an empty line, is skipped

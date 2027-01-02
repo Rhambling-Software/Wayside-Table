@@ -23,6 +23,7 @@ import * as contentPacksApi from "../../../api/contentPacks.js";
 import * as sheetsApi from "../../../api/sheets.js";
 import * as namesApi from "../../../api/names.js";
 import * as foundryApi from "../../../api/foundry.js";
+import * as listsApi from "../../../api/prepLists.js";
 import { ApiError } from "../../../api/client.js";
 
 vi.mock("../../../api/prep.js", () => ({
@@ -40,6 +41,15 @@ vi.mock("../../../api/prep.js", () => ({
   unpinCarried: vi.fn(),
   pinCarriedAgain: vi.fn(),
   shelveCarried: vi.fn(),
+}));
+vi.mock("../../../api/prepLists.js", () => ({
+  makeNpc: vi.fn(),
+  makeVoice: vi.fn(),
+  changeLine: vi.fn(),
+  fetchTables: vi.fn(),
+  saveTable: vi.fn(),
+  deleteTable: vi.fn(),
+  keepTable: vi.fn(),
 }));
 vi.mock("../../../api/names.js", () => ({
   fetchNameStyles: vi.fn(),
@@ -113,6 +123,8 @@ const sheet = (over = {}) => ({
   ...over,
 });
 
+const ROAD = { id: "road", name: "On the road", results: ["A cart", "A toll gate", "A dog"] };
+
 const ready = (id, tool_id, output, params = {}) => ({ id, tool_id, status: "ready", output, params, error: null });
 
 function renderAt(path = "/sessions/s-14/prep") {
@@ -148,6 +160,7 @@ beforeEach(() => {
   ]);
   campaignsApi.fetchLoreEntriesPage.mockResolvedValue({ items: [], total: 42 });
   campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  listsApi.fetchTables.mockResolvedValue({ own: [], written: [ROAD] });
   // A PF2e campaign: a block can be drafted (IS-432).
   sheetsApi.fetchCampaignSheetDefinitions.mockResolvedValue({ character: { id: "d-c" }, creature: { id: "d-k" }, generic: false });
 });
@@ -260,11 +273,13 @@ describe("Improv (IS-340)", () => {
     renderAt();
     const drawer = await openDrawer("Improv");
     await userEvent.click(within(drawer).getByRole("button", { name: "Random table" }));
-    await userEvent.type(within(drawer).getByRole("textbox", { name: "A table of" }), "surveyors");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Roll it up" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "New table" }));
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "Name" }), "surveyors");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write one with AI" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write results" }));
     expect(await within(drawer).findByText("That didn’t work")).toBeInTheDocument();
     expect(within(drawer).getByText(/Nothing you typed is lost\./)).toBeInTheDocument();
-    expect(within(drawer).getByRole("textbox", { name: "A table of" })).toHaveValue("surveyors");
+    expect(within(drawer).getByRole("textbox", { name: "Name" })).toHaveValue("surveyors");
   });
 
   it("puts a rumour in as a plot thread, or into the sheet on its own", async () => {
@@ -305,7 +320,7 @@ describe("a result once the fields have moved on (#1752)", () => {
     expect(within(drawer).getByRole("button", { name: "Add to shelf: the assay yard" })).toBeInTheDocument();
   });
 
-  it("offers voice cues for the NPC they were made for, not the one picked since", async () => {
+  it("offers a voice for the NPC it was made for, not the one picked since", async () => {
     campaignsApi.fetchLoreEntries.mockResolvedValue([
       { id: "n1", title: "Sister Quill", entry_type: "npc" },
       { id: "n2", title: "Captain Thane", entry_type: "npc" },
@@ -313,32 +328,32 @@ describe("a result once the fields have moved on (#1752)", () => {
     workbenchApi.generateWorkbenchTool.mockResolvedValue(ready("run-v", "npc_voice", { cues: ["Whispers"] }));
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Voice cues" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Voice" }));
     await userEvent.type(within(drawer).getByRole("searchbox"), "qu");
     await userEvent.click(await within(drawer).findByRole("button", { name: /Sister Quill/ }));
-    await userEvent.click(within(drawer).getByRole("button", { name: "Find their voice" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     await within(drawer).findByText("Whispers");
     await userEvent.click(within(drawer).getByRole("button", { name: /Take off Sister Quill/ }));
     await userEvent.type(within(drawer).getByRole("searchbox"), "th");
     await userEvent.click(await within(drawer).findByRole("button", { name: /Captain Thane/ }));
-    expect(within(drawer).getByRole("button", { name: /^Append to Sister Quill/ })).toBeInTheDocument();
-    expect(within(drawer).queryByRole("button", { name: /^Append to Captain Thane/ })).not.toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Add to Sister Quill’s page" })).toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", { name: /Captain Thane’s page/ })).not.toBeInTheDocument();
   });
 });
 
 describe("NPCs", () => {
-  it("draws an NPC for this sheet, and Conjure another", async () => {
+  it("draws an NPC from the AI for this sheet", async () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue({
       item: { name: "Aldous Pellow", pronouns: "he/him", occupation: "assay clerk", want: "the ledger back", secret: "the camp was his" },
       result_id: "run-n",
     });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     expect(workbenchApi.drawWorkbenchItem).toHaveBeenCalledWith("c-1", "instant_npc", "s-14");
     expect(await within(drawer).findByText("Aldous Pellow")).toBeInTheDocument();
     expect(within(drawer).getByText("he/him · assay clerk")).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: "Conjure another" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Make another NPC" })).toBeInTheDocument();
     // P2: nothing about Foundry.
     expect(within(drawer).queryByText(/Foundry/)).not.toBeInTheDocument();
   });
@@ -354,7 +369,7 @@ describe("NPCs", () => {
     sheetsApi.draftSheetBlock.mockResolvedValue({ id: "draft-1", status: "generating" });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
 
     expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith("c-1", {
@@ -380,7 +395,7 @@ describe("NPCs", () => {
     campaignsApi.createLoreEntry.mockResolvedValue({ id: "e-merrow", title: "Merrow Tallis" });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     await userEvent.click(await within(drawer).findByRole("button", { name: "Save to the wiki" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(campaignsApi.createLoreEntry).toHaveBeenCalledTimes(1));
@@ -401,7 +416,7 @@ describe("NPCs", () => {
       .mockResolvedValueOnce({ id: "draft-1" });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
     expect(await within(drawer).findByText(/Wayside Table couldn’t draft the block: No AI model is set up\./)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Try again" }));
@@ -416,19 +431,171 @@ describe("NPCs", () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue(MERROW);
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     expect(await within(drawer).findByRole("button", { name: "Save to the wiki" })).toBeInTheDocument();
     await waitFor(() => expect(sheetsApi.fetchCampaignSheetDefinitions).toHaveBeenCalledWith("c-1"));
     expect(within(drawer).queryByRole("button", { name: "Save as a page, with a block" })).not.toBeInTheDocument();
   });
 
-  it("says none is ready yet when the pool is empty (PR-092, PR-093)", async () => {
+  it("says so when the AI made none (PR-092, PR-093)", async () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: null });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
-    expect(await within(drawer).findByText("No NPC is ready yet")).toBeInTheDocument();
-    expect(within(drawer).getByText("Another is being made now.")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
+    expect(await within(drawer).findByText("The AI made no NPC")).toBeInTheDocument();
+  });
+});
+
+describe("an NPC from the lists, with no AI (#1858)", () => {
+  const THISTLE = {
+    name: "Thistle Marrow",
+    pronouns: "they/them",
+    occupation: "ferry hand",
+    want: "to learn to read",
+    secret: "they broke the bell",
+    look: "gloves, always",
+    voice_cue: "hums between sentences",
+  };
+
+  it("makes one for this sheet, and Change replaces one line of it", async () => {
+    listsApi.makeNpc.mockResolvedValue(ready("run-t", "instant_npc", { npcs: [THISTLE] }));
+    listsApi.changeLine.mockResolvedValue(
+      ready("run-t", "instant_npc", { npcs: [{ ...THISTLE, secret: "they kept the key" }] }),
+    );
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make an NPC" }));
+    expect(listsApi.makeNpc).toHaveBeenCalledWith("c-1", "s-14");
+    expect(await within(drawer).findByText("Thistle Marrow")).toBeInTheDocument();
+    expect(within(drawer).getByText("gloves, always")).toBeInTheDocument();
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Change what they hide" }));
+    expect(listsApi.changeLine).toHaveBeenCalledWith("c-1", "run-t", "secret");
+    expect(await within(drawer).findByText("they kept the key")).toBeInTheDocument();
+    expect(within(drawer).queryByText("they broke the bell")).not.toBeInTheDocument();
+    expect(within(drawer).getByText("to learn to read")).toBeInTheDocument();
+    // Read out, because only the line changed.
+    expect(within(drawer).getByText("Hides: they kept the key")).toHaveAttribute("role", "status");
+    expect(within(drawer).getByRole("button", { name: "Make another NPC" })).toBeInTheDocument();
+    // Nothing asked the AI, or warmed it up.
+    expect(workbenchApi.drawWorkbenchItem).not.toHaveBeenCalled();
+    expect(workbenchApi.triggerWorkbenchPrefetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the line when it can't be changed, and says why", async () => {
+    listsApi.makeNpc.mockResolvedValue(ready("run-t", "instant_npc", { npcs: [THISTLE] }));
+    listsApi.changeLine.mockRejectedValue(new ApiError("This campaign is read-only for now.", 403));
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make an NPC" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Change how they look" }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("This campaign is read-only for now.");
+    expect(within(drawer).getByText("gloves, always")).toBeInTheDocument();
+  });
+
+  it("makes a voice for an NPC in the wiki", async () => {
+    campaignsApi.fetchLoreEntries.mockResolvedValue([{ id: "n1", title: "Oda Fenn", entry_type: "npc" }]);
+    listsApi.makeVoice.mockResolvedValue(
+      ready("run-v", "npc_voice", {
+        speech: "very quiet",
+        habit: "greets every cat",
+        says: "Mind the step.",
+        cues: ["Speech: very quiet", "Habit: greets every cat", "Says: “Mind the step.”"],
+      }),
+    );
+    campaignsApi.startAppendDraft.mockResolvedValue({});
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Voice" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make a voice" }));
+    expect(within(drawer).getByRole("alert")).toHaveTextContent("Pick who the voice is for.");
+    await userEvent.type(within(drawer).getByRole("searchbox"), "od");
+    await userEvent.click(await within(drawer).findByRole("button", { name: /Oda Fenn/ }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make a voice" }));
+    expect(listsApi.makeVoice).toHaveBeenCalledWith("c-1", "n1", "s-14");
+    expect(await within(drawer).findByText("“Mind the step.”")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Add to Oda Fenn’s page" }));
+    expect(campaignsApi.startAppendDraft).toHaveBeenCalledWith(
+      "c-1",
+      "n1",
+      "- Speech: very quiet\n- Habit: greets every cat\n- Says: “Mind the step.”",
+    );
+  });
+});
+
+describe("random tables (#1858)", () => {
+  const openTables = async () => {
+    const drawer = await openDrawer("Improv");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Random table" }));
+    await within(drawer).findByRole("combobox", { name: "Table" });
+    return drawer;
+  };
+
+  it("rolls here, marks the result and says it", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    renderAt();
+    const drawer = await openTables();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Roll" }));
+    expect(within(drawer).getByText("Rolled 2:").closest("[role=status]")).toHaveTextContent("Rolled 2: A toll gate");
+    expect(within(drawer).getAllByRole("listitem")[1]).toHaveClass("is-on");
+    Math.random.mockRestore();
+  });
+
+  it("is a run only once it is kept, and only one", async () => {
+    listsApi.keepTable.mockResolvedValue(ready("run-k", "random_table", { entries: [] }));
+    renderAt();
+    const drawer = await openTables();
+    expect(listsApi.keepTable).not.toHaveBeenCalled();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Insert into sheet" }));
+    await within(drawer).findByText("In the sheet");
+    expect(listsApi.keepTable).toHaveBeenCalledWith("c-1", "road", "s-14");
+    expect(prepApi.insertPrepItem).toHaveBeenCalledWith(
+      "s-14",
+      expect.objectContaining({ generation_result_id: "run-k" }),
+    );
+  });
+
+  it("saves a table of the GM's own, 1 result a line", async () => {
+    listsApi.saveTable.mockResolvedValue({ id: "t1", name: "Saltmere", results: ["A bell", "A goat"] });
+    renderAt();
+    const drawer = await openTables();
+    await userEvent.click(within(drawer).getByRole("button", { name: "New table" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Save table" }));
+    expect(within(drawer).getByRole("alert")).toHaveTextContent("Name the table.");
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "Name" }), "Saltmere");
+    await userEvent.type(within(drawer).getByRole("textbox", { name: /^Results/ }), "A bell\n\nA goat");
+    expect(within(drawer).getByText("2 results")).toBeInTheDocument();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Save table" }));
+    expect(listsApi.saveTable).toHaveBeenCalledWith("c-1", { id: null, name: "Saltmere", results: ["A bell", "A goat"] });
+    expect(await within(drawer).findByRole("combobox", { name: "Table" })).toHaveValue("t1");
+    expect(within(drawer).getByRole("button", { name: "Edit table" })).toBeInTheDocument();
+  });
+
+  it("asks before it deletes one, and offers that only for the campaign's own", async () => {
+    listsApi.fetchTables.mockResolvedValue({ own: [{ id: "t1", name: "Saltmere", results: ["A bell"] }], written: [ROAD] });
+    listsApi.deleteTable.mockResolvedValue(null);
+    renderAt();
+    const drawer = await openTables();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Delete table" }));
+    expect(listsApi.deleteTable).not.toHaveBeenCalled();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Delete table" }));
+    expect(listsApi.deleteTable).toHaveBeenCalledWith("c-1", "t1");
+    await waitFor(() => expect(within(drawer).getByRole("combobox", { name: "Table" })).toHaveValue("road"));
+    expect(within(drawer).queryByRole("button", { name: "Delete table" })).not.toBeInTheDocument();
+  });
+
+  it("adds what the AI writes under what is there", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-a", "random_table", { die_size: 6, entries: [{ roll: 1, text: "A crab" }] }),
+    );
+    renderAt();
+    const drawer = await openTables();
+    await userEvent.click(within(drawer).getByRole("button", { name: "New table" }));
+    await userEvent.type(within(drawer).getByRole("textbox", { name: "Name" }), "Saltmere");
+    await userEvent.type(within(drawer).getByRole("textbox", { name: /^Results/ }), "A bell");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write one with AI" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write results" }));
+    await waitFor(() => expect(within(drawer).getByRole("textbox", { name: /^Results/ })).toHaveValue("A bell\nA crab"));
   });
 });
 
@@ -890,12 +1057,12 @@ describe("NPCs · Send to Foundry (#9, IS-277)", () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: NPC, result_id: "run-n" });
     renderAt();
     const drawer = await openDrawer("NPCs");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Make one with AI" }));
     await within(drawer).findByText("Aldous Pellow");
     return drawer;
   };
 
-  it("sends the conjured NPC as a generation result, with the name-and-notes line once", async () => {
+  it("sends the NPC as a generation result, with the name-and-notes line once", async () => {
     foundryApi.fetchFoundry.mockResolvedValue(paired);
     foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_actor", status: "queued" }, delivery: "waiting" });
     const drawer = await conjure();
@@ -905,7 +1072,7 @@ describe("NPCs · Send to Foundry (#9, IS-277)", () => {
       source_id: "run-n",
       source_index: 0,
     });
-    expect(within(drawer).getAllByText("A name and notes only: conjured NPCs have no stat block.")).toHaveLength(1);
+    expect(within(drawer).getAllByText("A name and notes only. This NPC has no stat block.")).toHaveLength(1);
     expect(foundryApi.fetchFoundry).toHaveBeenCalledTimes(1);
   });
 
@@ -913,7 +1080,7 @@ describe("NPCs · Send to Foundry (#9, IS-277)", () => {
     const drawer = await conjure();
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
     expect(within(drawer).queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
-    expect(within(drawer).queryByText(/conjured NPCs have no stat block/)).not.toBeInTheDocument();
+    expect(within(drawer).queryByText(/has no stat block/)).not.toBeInTheDocument();
   });
 
   it("is absent on a system mismatch", async () => {

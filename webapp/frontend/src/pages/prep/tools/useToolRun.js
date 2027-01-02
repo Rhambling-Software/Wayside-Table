@@ -71,7 +71,7 @@ export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initi
     [campaignId, set],
   );
 
-  /** Run it: `params` for a generated tool, nothing for a drawn one. */
+  /** Run it: `params` for a generated tool, nothing for a drawn one. Answers what an inline tool made. */
   const go = useCallback(
     async (params = {}) => {
       if (timer.current) clearTimeout(timer.current);
@@ -83,7 +83,10 @@ export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initi
           return set({ status: "done", output: drawn.item, runId: drawn.result_id ?? null });
         }
         const run = await generateWorkbenchTool(campaignId, toolId, params, sessionId);
-        if (run.status === "ready") return set({ status: "done", output: run.output, runId: run.id });
+        if (run.status === "ready") {
+          set({ status: "done", output: run.output, runId: run.id });
+          return run.output;
+        }
         if (run.status === "failed") return set({ status: "failed", error: run.error || failure(null) });
         set({ runId: run.id });
         poll(run.id);
@@ -94,8 +97,23 @@ export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initi
     [campaignId, sessionId, toolId, mode, poll, set],
   );
 
+  /** Run one of the tools that need no AI (#1858): `make` answers a finished run. */
+  const make = useCallback(
+    async (ask) => {
+      if (timer.current) clearTimeout(timer.current);
+      set({ status: "busy", since: Date.now(), error: null });
+      try {
+        const run = await ask();
+        set({ status: "done", output: run.output, runId: run.id });
+      } catch (e) {
+        set({ status: "failed", error: e?.message || "Wayside Table couldn’t make it. Try again." });
+      }
+    },
+    [set],
+  );
+
   /** Put a result in by hand (a reroll that changed one part of it). */
   const patch = useCallback((output) => set({ output }), [set]);
 
-  return { ...state, go, patch };
+  return { ...state, go, make, patch };
 }

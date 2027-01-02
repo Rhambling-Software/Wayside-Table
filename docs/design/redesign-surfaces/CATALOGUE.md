@@ -3148,6 +3148,7 @@ _Today:_ GeneratorPanel, workbenchTools
 - **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
 - **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
 - **Decided (D75, 2026-09-21):** Instant NPC can save its result as a page with a drafted block for the campaign's system (`IS-432`).
+- **Decided (D450, 2027-01-02):** NPCs, voices and random tables come from lists written for Wayside Table, and AI is the second button (#1858). So the NPCs and Improv drawers stay when a campaign’s AI is off, with only what needs none. “Instant NPC” is called **NPC** and “Voice cues” **Voice**. Opening the drawer no longer makes NPCs with AI ahead of time (`PR-097`). GMs can add random tables of their own, for the campaign’s GMs. `IS-589`, `IS-590`.
 
 **Built today** (73)
 
@@ -3212,6 +3213,8 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-127 | Random Table result: Roll/Result table | GM | `workbenchTools.jsx:353-374` |  |
 | PR-128 | Random Table result actions: Save as wiki article (as a "document") / Copy | GM | `workbenchTools.jsx:375-380` | no Append option (no entry field on this tool) · also: WIKI-8 |
 | PR-129 | Random Table: generic "Add to shelf" also offered | GM | `GeneratorPanel.jsx:610-629` | also: TABLE-1 |
+| IS-589 | “Change” on an NPC’s or a voice’s line: another from the lists, the rest kept (#1858, D450) | GM | #1858; `Npcs.jsx`; `services/prep_lists_service.py` | works on one made with AI too, for the lines the lists have |
+| IS-590 | The GMs’ own random tables (#1858, D450): pick, roll, add, edit, delete, and fill with AI | GM | #1858; `RandomTables.jsx`; `campaign_tables` | delete asks first, and can’t be undone · in an export and a copy |
 | PR-130 | Loot Parcel tool: generate a sized loot parcel from a source | GM | `workbenchTools.jsx:510-549` | sync |
 | PR-131 | Loot Parcel input: Source (required) | GM | `workbenchTools.jsx:519-525,534-537` | validation error "Enter a source for the loot parcel." |
 | PR-132 | Loot Parcel input: "Party level / size" (optional free text) | GM | `workbenchTools.jsx:526-533` |  |

@@ -19,6 +19,7 @@ from app.database import get_db
 from app.models.user import User
 from app.retention import readable_transcript
 from app.services import (
+    prep_lists_service,
     settings_service,
     setup_archive,
     wiki_audience,
@@ -1152,6 +1153,9 @@ async def build_campaign_export(
             {"kind": entry.kind, "text": entry.text, "sort": entry.sort}
             for entry in await safety_service.list_entries(db, campaign_id)
         ],
+        # The GMs' own random tables (#1858). Additive: a file without the key
+        # has none.
+        "random_tables": await prep_lists_service.export_tables(db, campaign_id),
         # Discussions (v13, #654): threads, posts, audiences and canon
         # references. Not follows or reads (one person's), nor a deleted
         # thread. A thread about a binned page still names it (#1009), and

@@ -297,6 +297,7 @@ async def _generation_source(
         occupation=_s(npc.get("occupation")),
         want=_s(npc.get("want")),
         secret=_s(npc.get("secret")),
+        look=_s(npc.get("look")),
         voice_cue=_s(npc.get("voice_cue")),
     )
 

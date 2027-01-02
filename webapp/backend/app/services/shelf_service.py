@@ -2537,6 +2537,7 @@ def _generation_preview_text(output) -> str:
                 f"Occupation: {o['occupation']}" if o.get("occupation") else None,
                 f"Wants: {o['want']}" if o.get("want") else None,
                 f"Secret: {o['secret']}" if o.get("secret") else None,
+                f"Looks: {o['look']}" if o.get("look") else None,
                 f"Voice: {o['voice_cue']}" if o.get("voice_cue") else None,
             ]
             if x

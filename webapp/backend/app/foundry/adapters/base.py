@@ -35,6 +35,7 @@ class NpcSource:
     occupation: str = ""
     want: str = ""
     secret: str = ""
+    look: str = ""
     voice_cue: str = ""
     summary_md: str = ""
     body_md: str = ""

@@ -19,24 +19,25 @@ import { NAME_KINDS, NamesDrawer } from "./Names.jsx";
 import { NpcsDrawer } from "./Npcs.jsx";
 import { usePrepTools } from "./PrepTools.jsx";
 
-/** `ai`: everything in it is written by AI, so it goes with the campaign's switch (#1857). */
+/** Each of these has a tool that needs no AI, so none goes with the campaign's switch (#1857, #1858). */
 export const DRAWERS = [
   { id: "arcs", label: "Story arcs", icon: "storyline" },
   { id: "quests", label: "Quests", icon: "quests" },
-  { id: "npcs", label: "NPCs", icon: "people", ai: true },
+  { id: "npcs", label: "NPCs", icon: "people" },
   { id: "names", label: "Names", icon: "edit" },
-  { id: "improv", label: "Improv", icon: "highlights", ai: true },
+  { id: "improv", label: "Improv", icon: "highlights" },
   { id: "rules", label: "Rules & bestiary", icon: "rules" },
   { id: "wiki", label: "Wiki", icon: "wiki" },
 ];
 
-const USES_AI = new Set(DRAWERS.filter((d) => d.ai).map((d) => d.id));
+/** The tools that need no AI, and so are there without it (#1858). */
+const NO_AI = new Set(["names", "instant_npc", "npc_voice", "random_table"]);
 
-/** Whether a run can be opened again: its drawer has to be there (#1857). */
+/** Whether a run can be opened again: its tool has to be there (#1857). */
 export const canReopen = (toolId, ai) =>
   Boolean(TOOL_HOME[toolId]) &&
   toolId !== "next_beat" &&
-  (ai.on ? !ai.writing || !USES_AI.has(TOOL_HOME[toolId].drawer) : toolId === "names");
+  (NO_AI.has(toolId) || (ai.on && (!ai.writing || TOOL_HOME[toolId].drawer !== "improv")));
 
 /** Which drawer, and which tool in it, a tool id lives in (Re-open, `?tool=`). */
 export const TOOL_HOME = {
@@ -76,9 +77,9 @@ export function Margin({ tools, onTools, onBeat, inSheet = false }) {
   const counts = {
     arcs: openCount(arcs),
     quests: openCount(quests),
-    npcs: "Instant NPC, voice cues",
+    npcs: "NPCs and voices",
     names: `${NAME_KINDS} kinds`,
-    improv: "Read-aloud, tables, loot, rumors",
+    improv: ai.on ? "Read-aloud, tables, loot, rumors" : "Random tables",
     rules: "Search the packs",
     wiki: articles == null ? "Search the wiki" : `${articles} ${articles === 1 ? "article" : "articles"}`,
   };
@@ -111,16 +112,14 @@ export function Margin({ tools, onTools, onBeat, inSheet = false }) {
     <Tag className={inSheet ? "margin margin--sheet" : "margin"} aria-label={inSheet ? undefined : "Tools"}>
       {!inSheet && <span className="label">Tools</span>}
       {inSheet && <AiNeeds reason={ai.writing} />}
-      {DRAWERS.filter((d) => ai.on || !d.ai).map((d) => {
-        const off = Boolean(d.ai && ai.writing);
-        const open = tools.drawer === d.id && !off;
+      {DRAWERS.map((d) => {
+        const open = tools.drawer === d.id;
         const panel = `${base}-${d.id}`;
         return (
           <div key={d.id} className="margin__item">
             <button
               type="button"
               className="btn tool"
-              disabled={off}
               aria-expanded={open}
               aria-controls={open ? panel : undefined}
               onClick={() => onTools({ drawer: open ? null : d.id, reopen: open ? null : tools.reopen })}

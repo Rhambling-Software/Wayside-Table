@@ -57,7 +57,7 @@ export const SAYS = {
   failed: (error) => `Foundry couldn’t add it: ${error}`,
   retry: "Try again",
   unchanged: "Already in Foundry, unchanged.",
-  conjured: "A name and notes only: conjured NPCs have no stat block.",
+  conjured: "A name and notes only. This NPC has no stat block.",
   liveButton: "Send to the live scene",
   liveSub: (n) => `Session ${n} is being played`,
   instead: "To Foundry’s actors instead",
