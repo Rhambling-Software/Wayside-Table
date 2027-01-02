@@ -152,20 +152,18 @@ function Steps({ current, state }) {
           const on = s.id === current;
           const isDone = !on && done.includes(s.id);
           const isSkipped = !on && skipped.includes(s.id);
+          const became = isDone ? "done" : isSkipped ? "skipped" : null;
           const body = (
             <>
               <span className="su__n" aria-hidden="true">
                 {isDone ? "✓" : i + 1}
               </span>
               <span>
-                {s.chip}
-                {isDone && <span className="sr-only">, done</span>}
-                {isSkipped && (
-                  <>
-                    <span className="sr-only">, skipped</span>
-                    <small aria-hidden="true">Skipped</small>
-                  </>
-                )}
+                {/* The name in one piece: a hidden ", done" beside the words
+                    is read with a space before the comma. */}
+                <span aria-hidden={became ? "true" : undefined}>{s.chip}</span>
+                {became && <span className="sr-only">{`${s.chip}, ${became}`}</span>}
+                {isSkipped && <small aria-hidden="true">Skipped</small>}
               </span>
             </>
           );
