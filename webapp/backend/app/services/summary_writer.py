@@ -942,6 +942,14 @@ async def _summarise_from_beats(
         log.warning("No beat survived validation — falling back to prose summarisation")
         return _prose_fallback(record)
 
+    if all(result.beat.kind == beat_service.TABLE_ADMIN for result in valid):
+        # Table talk is never narrated (#596), so compose would be handed an
+        # empty list, and the model answers that by asking for the events (#1882).
+        log.warning(
+            "Only table talk was verified — falling back to prose summarisation"
+        )
+        return _prose_fallback(record)
+
     _log_answer_shaped_beats(
         validations,
         transcript=transcript,

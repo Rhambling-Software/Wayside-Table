@@ -75,6 +75,15 @@ BAD_BEAT = {
     "evidence": ["07:00:00"],  # never happened
 }
 
+TABLE_TALK_BEAT = {
+    "t_start": "00:00:25",
+    "t_end": "00:00:25",
+    "actors": ["Kira"],
+    "type": "table_admin",
+    "summary": "Kira's player arrived late",
+    "evidence": ["00:00:25"],
+}
+
 
 @pytest.fixture
 def wired(monkeypatch):
@@ -166,6 +175,33 @@ async def test_falls_back_to_prose_when_no_beat_validates(wired):
     systems = [c["system_prompt"] for c in wired["prose"]]
     assert beat_service.COMPOSE_SYSTEM_PROMPT not in systems
     assert summary_writer._SUMMARISE_SYSTEM_PROMPT in systems
+
+
+async def test_falls_back_to_prose_when_only_table_talk_validates(wired):
+    # Table talk is never narrated, so compose would be handed an empty list of
+    # events, and the model answers that by asking for one.
+    wired["beats"] = [TABLE_TALK_BEAT, BAD_BEAT]
+    record = summary_writer.SummarisationRecord()
+    result = await _run(record=record)
+
+    assert result == wired["summary"]
+    systems = [c["system_prompt"] for c in wired["prose"]]
+    assert beat_service.COMPOSE_SYSTEM_PROMPT not in systems
+    assert summary_writer._SUMMARISE_SYSTEM_PROMPT in systems
+    assert record.used_beats is False
+    # What was found is still kept for the GM to see.
+    assert any(
+        v.ok and v.beat.kind == beat_service.TABLE_ADMIN for v in record.validations
+    )
+
+
+async def test_table_talk_beside_a_story_event_is_still_composed(wired):
+    wired["beats"] = [TABLE_TALK_BEAT, GOOD_BEAT]
+    await _run()
+
+    assert len(wired["prose"]) == 1
+    assert wired["prose"][0]["system_prompt"] is beat_service.COMPOSE_SYSTEM_PROMPT
+    assert "arrived late" not in wired["prose"][0]["prompt"]
 
 
 async def test_falls_back_to_prose_when_extraction_returns_nothing(wired):

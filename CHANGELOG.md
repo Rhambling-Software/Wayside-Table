@@ -10,7 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [6.0.1] — 2027-01-01
+## [6.0.1] — 2027-01-02
 
 A recording now **waits while the transcription server is off**, for example
 during maintenance, and is processed when it is back. Wayside Table also says
@@ -29,6 +29,7 @@ notes first. Tried on the dev server as `6.0.1-rc1`.
 
 - **[webapp] Wayside Table says when recordings aren’t being processed.** A bot test could pass while the `recordings` service wasn’t running, and a real recording then waited with no sign of why. The test’s result now says so, and Admin → Instance health shows whether the background work is running. (#1877)
 - **[webapp] A bot test says within seconds that the transcription server is off.** It took about 7 minutes. Its message now says that the server may be off or restarting, and no longer names the wrong model. (#1877)
+- **[webapp] A short recording no longer gets a request for events as its summary.** When the only thing confirmed in a recording was table talk, the AI was sent an empty list and its reply became the summary. The summary is now written from the transcript. (#1882)
 
 ## [6.0.0] — 2027-01-01
 
