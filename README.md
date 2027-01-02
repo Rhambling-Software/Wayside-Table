@@ -2,12 +2,15 @@
 
 Wayside Table, formerly Quest Board, is a self-hosted hub for tabletop RPG groups. It brings scheduling, Discord coordination, session recording and summaries, the campaign wiki and character sheets into one place, instead of spreading them across calendars, chat logs and wikis.
 
+The main copy is at [git.rhoving.com](https://git.rhoving.com/rbrooks/Wayside-Table). The same code and final releases are on [GitHub](https://github.com/Rhambling-Software/Wayside-Table), which is the place to [report a problem or suggest an idea](CONTRIBUTING.md).
+
 ## Read this first
 
 - [Production operations](docs/OPERATIONS.md)
 - [Development guide](docs/DEVELOPMENT.md)
 - [OIDC, Discord and Foundry integrations](docs/INTEGRATIONS.md)
 - [API reference](docs/API.md)
+- [Contributing](CONTRIBUTING.md)
 - [Roadmap](https://git.rhoving.com/rbrooks/Wayside-Table/milestones): open work is tracked in Forgejo milestones and issues
 - [Completed roadmap work](docs/ROADMAP-COMPLETED.md)
 
@@ -190,3 +193,4 @@ tag instead of rebuilding from source. See
 - Review the code before you run it in production. AI coding assistance helped develop this project, and the code may contain mistakes.
 - Development instructions are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 - Integration setup is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- To report a security problem in private, see [SECURITY.md](SECURITY.md).

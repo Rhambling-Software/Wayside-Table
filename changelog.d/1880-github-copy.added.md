@@ -1,0 +1,1 @@
+- **[repo] Wayside Table is on [GitHub](https://github.com/Rhambling-Software/Wayside-Table) too,** as a copy that follows each release by itself. Report problems and ideas there. `CONTRIBUTING.md` says how, and `SECURITY.md` says how to report a security problem in private. (#1880)

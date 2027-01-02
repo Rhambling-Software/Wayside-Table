@@ -1,0 +1,86 @@
+name: GitHub copy
+
+# https://github.com/Rhambling-Software/Wayside-Table is a copy of this
+# repository (#1880). This sends main and the release tags there, and each final
+# release with its notes and files. Work branches stay here, nothing is deleted
+# there, and a push that would rewrite its history is refused.
+#
+# It needs two Actions secrets, and does nothing in a repository without them:
+#   GH_COPY_DEPLOY_KEY — a private SSH key whose public half is a deploy key on
+#                        the GitHub repository, with write access.
+#   GH_COPY_TOKEN      — a fine-grained GitHub token for that one repository
+#                        with "Contents: read and write", for the releases.
+#
+# Started by hand with a tag, it adds the files that were attached to that
+# release here afterwards, such as the rules packs.
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A final release to copy, or to finish, such as v6.1.0"
+        required: false
+
+concurrency:
+  group: github-copy
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    name: Send main, tags and the release to GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout, with main and every tag
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Send main and the tags
+        env:
+          DEPLOY_KEY: ${{ secrets.GH_COPY_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "GH_COPY_DEPLOY_KEY is not set: nothing to send"
+            exit 0
+          fi
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$dir/key")
+          # GitHub's published host key, so nobody else can answer as GitHub.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes"
+          git fetch --quiet origin main
+          git push git@github.com:Rhambling-Software/Wayside-Table.git \
+            FETCH_HEAD:refs/heads/main 'refs/tags/v*:refs/tags/v*'
+
+      - name: Wait for the release here
+        if: startsWith(forge.ref, 'refs/tags/')
+        env:
+          TAG: ${{ forge.ref_name }}
+          API: ${{ forge.server_url }}/api/v1/repos/${{ forge.repository }}
+          TOKEN: ${{ forge.token }}
+        run: |
+          # release.yml makes it, in a run of its own that starts with this one.
+          for _ in $(seq 40); do
+            if curl -fsS -o /dev/null -H "Authorization: token $TOKEN" "$API/releases/tags/$TAG" 2>/dev/null; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "There is no release for $TAG here after 10 minutes" >&2
+          exit 1
+
+      - name: Copy the release
+        if: startsWith(forge.ref, 'refs/tags/') || inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag || forge.ref_name }}
+          GITHUB_COPY_TOKEN: ${{ secrets.GH_COPY_TOKEN }}
+          FORGEJO_TOKEN: ${{ forge.token }}
+          SERVER_URL: ${{ forge.server_url }}
+          REPO: ${{ forge.repository }}
+        run: python3 scripts/github_release.py --tag "$TAG"

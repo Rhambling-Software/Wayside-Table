@@ -1435,6 +1435,15 @@ leaves it alone.
    `scripts/changelog.py`; #1154). Then deploy: dev first, then production
    (see "Updating Production" below).
 
+6. **Check the GitHub copy.** `.forgejo/workflows/github.yml` sends `main` and
+   every `v*` tag to https://github.com/Rhambling-Software/Wayside-Table, and
+   makes the final release there with the same notes (#1880). After you attach
+   the starter packs to the release here, start that workflow by hand with the
+   tag, and it sends them too. It needs the Actions secrets
+   `GH_COPY_DEPLOY_KEY` and `GH_COPY_TOKEN`; without them it does nothing. The
+   token expires, so a release that is missing on GitHub most likely needs a new
+   one.
+
 ### Cutting a prerelease
 
 A prerelease (`vX.Y.Z-rcN`) is how a change reaches the dev server before
