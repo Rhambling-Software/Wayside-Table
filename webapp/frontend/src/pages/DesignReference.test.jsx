@@ -34,7 +34,7 @@ describe("/design", () => {
     const failed = screen.queryAllByText(/could not be shown/);
     expect(failed).toHaveLength(0);
 
-    within(themes()).getByRole("button", { name: "Dark" }).click();
+    fireEvent.click(within(themes()).getByRole("button", { name: "Dark" }));
     expect(document.documentElement.getAttribute("data-mode")).toBe("dark");
   }, 60000);
 });

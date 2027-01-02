@@ -174,7 +174,7 @@ describe("a paper page (#1513)", () => {
     );
     const grid = container.querySelector(".cs__paper");
     expect(grid).toHaveAttribute("data-columns", "12");
-    expect(grid.style.gridTemplateColumns).toBe("repeat(12, minmax(0, 1fr))");
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(12, minmax\(0(px)?, 1fr\)\)$/);
     expect(cellOf("Wide").style.gridColumn).toBe("1 / span 12");
     expect(cellOf("Wide").style.gridRow).toBe("");
     expect(cellOf("Placed").style.gridColumn).toBe("3 / span 4");
@@ -187,7 +187,7 @@ describe("a paper page (#1513)", () => {
 
   it("honours the page's own column count", () => {
     const { container } = draw(page([group("Half", "speed", { area: { col: 4, span: 3 } })], { columns: 6 }));
-    expect(container.querySelector(".cs__paper").style.gridTemplateColumns).toBe("repeat(6, minmax(0, 1fr))");
+    expect(container.querySelector(".cs__paper").style.gridTemplateColumns).toMatch(/^repeat\(6, minmax\(0(px)?, 1fr\)\)$/);
   });
 });
 

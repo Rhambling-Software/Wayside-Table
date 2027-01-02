@@ -1,0 +1,1 @@
+- **[repo] Updated the libraries Wayside Table is built on,** including FastAPI, cryptography, Vite, React Router and the fonts. Nothing changes for players or GMs.

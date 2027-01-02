@@ -1,5 +1,5 @@
 # What the container runs on. Pinned, and the Dockerfile installs from this
 # file rather than repeating the versions, so the image and a local test run
 # are the same thing (#675).
-fastapi==0.168.3
+fastapi==0.168.5
 uvicorn[standard]==0.58.0

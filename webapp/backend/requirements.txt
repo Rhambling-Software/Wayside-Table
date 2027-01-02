@@ -2,7 +2,7 @@
 # Regenerate with: pip-compile requirements.in
 
 # ── Web framework ──────────────────────────────────────────────────────────────
-fastapi==0.168.3
+fastapi==0.168.5
 uvicorn[standard]==0.58.0
 python-multipart==0.0.37
 
@@ -12,7 +12,7 @@ asyncpg==0.32.0
 alembic==1.20.1
 
 # ── Authentication ─────────────────────────────────────────────────────────────
-authlib==1.9.12
+authlib==1.10.0
 httpx==0.29.0
 webauthn==3.1.0
 
@@ -32,7 +32,7 @@ slowapi==0.1.10
 python-json-logger==4.2.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
-cryptography==50.0.2
+cryptography==51.0.1
 
 # ── Content pack sanitisation (#553) ──────────────────────────────────────────
 # nh3 is the Rust `ammonia` HTML sanitiser: an allowlist cleaner that drops the
@@ -48,11 +48,11 @@ python-magic==0.4.27
 # ── Document processing (handout PDFs, lane 8 PR 5, #734) ──────────────────────
 # Page count only — Wayside Table never renders a PDF server-side, so pypdf's pure
 # Python parser (no native extension) is enough.
-pypdf==7.2.0
+pypdf==7.4.2
 
 # ── Observability ──────────────────────────────────────────────────────────────
 prometheus-client==0.27.0
-sentry-sdk==2.78.0
+sentry-sdk==3.1.0
 
 # ── Content packs ──────────────────────────────────────────────────────────────
 # EDN (Clojure data) parsing, for Dungeon Master's Vault `.orcbrew` imports (#553).
