@@ -1,171 +1,253 @@
 /*
- * Setting up a new server (PUB-8), ported from the drawing's own stylesheet —
- * lane1c.html lines 146-158 for the step strip, the skipped list and the key
- * block, shared/shell.css 705-709 for the retention rows — with its class
- * names, the way `PublicPage.css` ports the frame's.
- *
- * Only what the drawing has that the kit has not. The forms, the buttons, the
- * banners and the segmented controls are the kit's, and nothing here restates
- * one of them.
+ * Setting up a new server (PUB-8, #1848): the list of steps at the side, and
+ * beside it the step — settings on the left, the check that they work on the
+ * right. Only what the kit does not have.
  */
 
-/* ── The step strip ───────────────────────────────────────────────────────── */
+/* ── The page ─────────────────────────────────────────────────────────────── */
 
-.wiz {
+.pub.setup {
+  grid-template:
+    "head head" auto
+    "steps body" 1fr
+    "foot foot" auto / 15.5rem minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  max-width: 74rem;
+  overflow: hidden;
+}
+.setup > .pcrumb {
+  grid-area: head;
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--rule);
+}
+.setup > .su__nav {
+  grid-area: steps;
+  border-right: 1px solid var(--rule);
+}
+.setup > .pub__body {
+  grid-area: body;
+  align-content: start;
+  gap: var(--sp-5);
+  padding: var(--sp-6);
+  min-height: 30rem;
+}
+.setup > .foot.pfoot {
+  grid-area: foot;
+  padding: var(--sp-3) var(--sp-5);
+}
+.qb .pub.setup h1 {
+  font-size: var(--step-3);
+}
+.setup h1 + .pub__lead {
+  margin-top: calc(var(--sp-2) - var(--sp-5));
+}
+
+/* ── The list of steps ────────────────────────────────────────────────────── */
+
+.su__where {
+  display: none;
+}
+.su__steps {
   list-style: none;
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  font-size: var(--step--1);
+  padding: var(--sp-5) var(--sp-3);
+  display: grid;
+  gap: 2px;
 }
-/* The drawing draws a still, so its strip is seven inert pills. In the product
-   it is also the way back to a step you have already walked, so the pill is a
-   real link — which is what the padding below moves onto, and why the height
-   is `.btn--sm`'s rather than the drawing's. The kit's small controls keep a
-   44 px target through their margin box on a touch screen; a strip that did
-   that on every screen would be seven tall buttons across the top of every
-   step, which is not what PUB-8 draws. */
-.wiz :is(a, .wiz__step) {
+.su__step {
   display: flex;
+  gap: var(--sp-3);
   align-items: center;
-  min-height: 34px;
-  padding: 0.2rem 0.6rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  color: var(--ink-faint);
-  /* The frame underlines every anchor in prose, because there a link is
-     distinguished from the words beside it by colour alone (`PublicPage.css`).
-     A pill is not in prose: it has a border, a background and a shape, so the
-     underline is only noise. Said at more specificity than the frame's rule,
-     which is the only reason this is written as `.pub .wiz a`. */
+  min-height: var(--touch);
+  padding: 0.3rem var(--sp-3);
+  border-radius: var(--r-2);
+  color: var(--ink);
+  line-height: 1.25;
+}
+.pub.setup a.su__step {
   text-decoration: none;
 }
-.pub .wiz :is(a, .wiz__step) {
-  text-decoration: none;
+a.su__step:hover {
+  background: var(--paper-raised);
 }
-@media (pointer: coarse) {
-  .wiz :is(a, .wiz__step) {
-    min-height: var(--touch);
-  }
-}
-.wiz a:hover {
-  border-color: var(--rule-strong);
-}
-.wiz .is-on :is(a, .wiz__step) {
-  border-color: var(--accent);
+.is-on .su__step {
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-weight: 600;
 }
-.wiz .is-done :is(a, .wiz__step) {
+.su__step small {
+  display: block;
   color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 400;
 }
-/* The tick and the turned arrow are decoration: the state is in the link's
-   `aria-label` (see `Strip`), because Chromium folds generated content into
-   the accessible name and jsdom does not. */
-.wiz .is-done :is(a, .wiz__step)::before {
-  content: "\2713\00a0";
+.su__n {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--step--1);
+}
+.is-on .su__n {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.is-done .su__n {
+  border-color: transparent;
   color: var(--good);
 }
-.wiz .is-skip :is(a, .wiz__step) {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-.wiz .is-skip :is(a, .wiz__step)::before {
-  content: "\21B7\00a0";
+.is-skip .su__n {
+  border-style: dashed;
 }
 
-/* ── What is still waiting, on Ready ──────────────────────────────────────── */
+/* ── A step ───────────────────────────────────────────────────────────────── */
 
-.skipped {
-  list-style: none;
+.su__cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-6);
+  align-items: start;
+  /* A form keeps to a reading width by itself; these columns are the width. */
+  max-width: none;
+}
+.su__cols > div {
+  display: grid;
+  gap: var(--sp-4);
+}
+.su__box {
+  display: grid;
+  gap: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+}
+.qb .pub .su__box h2 {
   margin: 0;
+  font-size: var(--step-1);
+}
+.qb .pub .su__box ul {
+  font-size: inherit;
+}
+/* A list of rows, not a list in prose, which is what `.pub ul` is for. */
+.qb .pub.setup ul.list {
   padding: 0;
+  gap: 1px;
+}
+.su__set {
   display: grid;
   gap: var(--sp-2);
-  /* The frame gives every `ul` in prose a disc and an indent; this is
-     furniture, and turns both off at its own specificity the way the front
-     door's `.gets` does. */
-  font-size: var(--step--1);
 }
-.qb .pub ul.skipped {
-  list-style: none;
-  padding-left: 0;
+/* These choices are short sentences, so they stand one above another. */
+.su__set .seg {
+  flex-direction: column;
 }
-.skipped li {
+.su__set .seg__btn {
+  padding: 0.5rem 0.9rem;
+  border-right: 0;
+  border-bottom: 1px solid var(--rule-strong);
+  text-align: left;
+}
+.su__set .seg__btn:last-child {
+  border-bottom: 0;
+}
+.su__set .seg__btn[aria-checked="true"] {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.su__key {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--sp-3);
   align-items: center;
-  flex-wrap: wrap;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--warn);
+  border: 1px solid var(--rule);
   border-radius: var(--r-2);
-  background: var(--warn-soft);
-  font-size: var(--step--1);
 }
-.skipped li > span {
-  flex: 1 1 14rem;
-}
-
-/* ── The bot's key, shown once ────────────────────────────────────────────── */
-
-.keyshow {
-  display: flex;
-  gap: var(--sp-2);
-  align-items: center;
-  flex-wrap: wrap;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--warn);
-  border-radius: var(--r-2);
-  background: var(--warn-soft);
-}
-.keyshow code {
-  flex: 1 1 16rem;
+.su__key code {
+  flex: 1;
   overflow-wrap: anywhere;
   font: var(--step--1) / 1.5 var(--mono);
 }
-
-/* ── What is kept: one block per kind of record ───────────────────────────── */
-
-.ret {
-  padding: var(--sp-4) 0;
-  border-top: 1px solid var(--rule);
-  display: grid;
-  gap: var(--sp-2);
-}
-.ret:first-of-type {
-  border-top: 0;
-  padding-top: var(--sp-2);
-}
-.ret__h {
+.su__foot {
   display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
   flex-wrap: wrap;
-}
-.ret__h b {
-  font: 600 var(--step-0) / 1.3 var(--sans);
-}
-.ret__h .faint {
-  font-size: var(--step--1);
-}
-/* The span a "Keep for" number sits in, so it does not stretch to the card. */
-.ret .form__row {
-  max-width: 12rem;
+  gap: var(--sp-3);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--rule);
 }
 
-/* ── The line a slow button answers with ──────────────────────────────────── */
-
+/* What a check answered. */
 .said {
   display: flex;
   gap: var(--sp-2);
   align-items: flex-start;
-  font-size: var(--step--1);
-  color: var(--ink-soft);
 }
 .said .qi {
   flex: none;
-  margin-top: 0.1rem;
+  margin-top: 0.15rem;
+}
+
+/* ── Narrower ─────────────────────────────────────────────────────────────── */
+
+@container app (max-width: 60rem) {
+  .su__cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-5);
+  }
+}
+@container app (max-width: 46rem) {
+  .pub.setup {
+    grid-template:
+      "head" auto
+      "steps" auto
+      "body" 1fr
+      "foot" auto / minmax(0, 1fr);
+  }
+  .setup > .su__nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .setup > .pcrumb,
+  .setup > .foot.pfoot {
+    padding-inline: var(--sp-4);
+  }
+  .setup > .pub__body {
+    padding: var(--sp-5) var(--sp-4);
+    min-height: 0;
+  }
+  .su__where {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-3);
+    width: 100%;
+    min-height: 52px;
+    padding: 0 var(--sp-4);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .su__all {
+    flex: none;
+    color: var(--accent-ink);
+    font-size: var(--step--1);
+  }
+  .su__steps {
+    display: none;
+    border-top: 1px solid var(--rule);
+    padding: var(--sp-3);
+  }
+  .su__steps.is-open {
+    display: grid;
+  }
+  .su__foot {
+    flex-direction: column;
+  }
 }

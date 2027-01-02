@@ -81,9 +81,9 @@ it("names the steps that were skipped, with a link to each rebuilt section", asy
   );
   renderPage();
 
-  expect(await screen.findByText(/Setting this server up skipped 2 steps\./)).toBeInTheDocument();
+  expect(await screen.findByText(/2 setup steps skipped\./)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Set up backups" })).toHaveAttribute("href", "/admin/backup");
-  expect(screen.getByRole("link", { name: "Set up the models" })).toHaveAttribute("href", "/admin/ai");
+  expect(screen.getByRole("link", { name: "Set up AI" })).toHaveAttribute("href", "/admin/ai");
 });
 
 it("says nothing when nothing was skipped", async () => {

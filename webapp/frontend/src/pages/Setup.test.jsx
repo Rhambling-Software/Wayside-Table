@@ -195,6 +195,9 @@ const READS = {
   discord: "fetchBotSettings",
 };
 
+/** The button that leaves a step as done. */
+const onward = (step) => (step.id === "you" ? "Continue" : "Save and continue");
+
 describe("every step can be left, either way (D70)", () => {
   for (const step of SETUP_STEPS) {
     it(`records "${step.id}" as done`, async () => {
@@ -205,7 +208,7 @@ describe("every step can be left, either way (D70)", () => {
       // The key step is the one with a gate, and the gate is a box that says
       // why rather than a button that has gone.
       if (step.id === "key") {
-        expect(await screen.findByRole("button", { name: step.next })).toHaveAttribute(
+        expect(await screen.findByRole("button", { name: onward(step) })).toHaveAttribute(
           "aria-disabled",
           "true",
         );
@@ -218,19 +221,20 @@ describe("every step can be left, either way (D70)", () => {
         await waitFor(() => expect(api[READS[step.id]]).toHaveBeenCalled());
         await act(async () => {});
       }
-      await waitFor(() => expect(screen.queryByText(/^(Reading|Checking) /)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/^(Loading|Checking)/)).toBeNull());
 
-      await user.click(await screen.findByRole("button", { name: step.next }));
+      await user.click(await screen.findByRole("button", { name: onward(step) }));
       await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith(step.id, "done"));
     });
 
+    // Your account has nothing to fill in, so there is nothing to skip.
+    if (step.id === "you") continue;
     it(`records "${step.id}" as skipped, without saving anything`, async () => {
       const user = userEvent.setup();
       renderSetup(`/setup?step=${step.id}`);
       await screen.findByRole("heading", { level: 1, name: step.title });
 
-      const skip = step.id === "key" ? "Skip" : "Skip for now";
-      await user.click(await screen.findByRole("button", { name: skip }));
+      await user.click(await screen.findByRole("button", { name: "Skip this step" }));
       await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith(step.id, "skipped"));
 
       // Skipping is not a save. A step nobody filled in must not write the
@@ -244,8 +248,8 @@ describe("every step can be left, either way (D70)", () => {
   it("saves what the step was for before recording it as done", async () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=backups");
-    await screen.findByLabelText(/On this machine, in/);
-    await user.click(screen.getByRole("button", { name: "Next: the key" }));
+    await screen.findByLabelText("Folder on this server");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
     await waitFor(() => expect(api.saveBackupConfig).toHaveBeenCalled());
     expect(api.saveBackupConfig).toHaveBeenCalledWith(
       expect.objectContaining({ destination_path: "nightly", retention_count: 14 }),
@@ -259,10 +263,10 @@ describe("every step can be left, either way (D70)", () => {
     const user = userEvent.setup();
     api.saveBackupConfig.mockRejectedValue(new Error("Backup destination must stay within /app/backups"));
     renderSetup("/setup?step=backups");
-    await screen.findByLabelText(/On this machine, in/);
-    await user.click(screen.getByRole("button", { name: "Next: the key" }));
+    await screen.findByLabelText("Folder on this server");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
-    expect(await screen.findByText("That step was not recorded")).toBeInTheDocument();
+    expect(await screen.findByText("This step wasn’t saved")).toBeInTheDocument();
     expect(
       screen.getByText("Backup destination must stay within /app/backups"),
     ).toBeInTheDocument();
@@ -283,23 +287,23 @@ describe("every step can be left, either way (D70)", () => {
     renderSetup(`/setup?step=${id}`);
     await screen.findByRole("heading", { level: 1, name: step.title });
 
-    await user.click(await screen.findByRole("button", { name: step.next }));
-    expect(await screen.findByText(/hasn’t loaded this step’s settings/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: onward(step) }));
+    expect(await screen.findByText(/This step’s settings haven’t loaded/)).toBeInTheDocument();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
   });
 
   // #1678: a cleared box went as 1, so the next run removed every older copy.
-  it("does not move on with an empty “Keep the last”, and saves nothing", async () => {
+  it("does not move on with an empty “Number of backups to keep”, and saves nothing", async () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=backups");
-    const keep = await screen.findByLabelText("Keep the last");
+    const keep = await screen.findByLabelText("Number of backups to keep");
     await user.clear(keep);
-    await user.click(screen.getByRole("button", { name: "Next: the key" }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
     expect(await screen.findByText("Type a whole number, 1 or more.")).toBeInTheDocument();
     expect(keep).toBeInvalid();
-    await user.click(screen.getByRole("button", { name: "Take one now, and read it back" }));
-    expect(await screen.findByText("The backup did not run")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(await screen.findByText("The backup didn’t finish")).toBeInTheDocument();
     expect(api.saveBackupConfig).not.toHaveBeenCalled();
     expect(api.triggerBackup).not.toHaveBeenCalled();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
@@ -316,7 +320,7 @@ describe("every step can be left, either way (D70)", () => {
     renderSetup("/setup?step=retention");
     const box = await screen.findByLabelText(label);
     await user.clear(box);
-    await user.click(screen.getByRole("button", { name: /^Next: / }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
     expect(await screen.findByText("Type a whole number, 1 or more.")).toBeInTheDocument();
     expect(box).toBeInvalid();
@@ -328,17 +332,17 @@ describe("every step can be left, either way (D70)", () => {
     api.fetchSetupState.mockResolvedValue(state(["you", "backups"], ["key"]));
     renderSetup("/setup");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "What is kept, and for how long" }),
+      await screen.findByRole("heading", { level: 1, name: "Recordings and transcripts" }),
     ).toBeInTheDocument();
   });
 
   it("says in the strip which step this is, and what became of the others", async () => {
     api.fetchSetupState.mockResolvedValue(state(["you"], ["backups"]));
     renderSetup("/setup?step=key");
-    const strip = await screen.findByRole("list", { name: "The steps of setting up" });
-    expect(await within(strip).findByRole("link", { name: "You, done" })).toBeInTheDocument();
+    const strip = await screen.findByRole("navigation", { name: "Setup steps" });
+    expect(await within(strip).findByRole("link", { name: "Your account, done" })).toBeInTheDocument();
     expect(within(strip).getByRole("link", { name: "Backups, skipped" })).toBeInTheDocument();
-    expect(within(strip).getByRole("link", { name: "The key" })).toHaveAttribute(
+    expect(within(strip).getByRole("link", { name: "Encryption key" })).toHaveAttribute(
       "aria-current",
       "step",
     );
@@ -353,14 +357,14 @@ describe("coming back to a step that was skipped", () => {
     api.recordSetupStep.mockResolvedValue(state(["ai"], []));
 
     renderSetup("/setup?step=ai");
-    const strip = await screen.findByRole("list", { name: "The steps of setting up" });
+    const strip = await screen.findByRole("navigation", { name: "Setup steps" });
     expect(within(strip).getByRole("link", { name: "AI" })).toHaveAttribute(
       "aria-current",
       "step",
     );
 
-    await screen.findByLabelText("Transcriber");
-    await user.click(await screen.findByRole("button", { name: "Next: Discord" }));
+    await screen.findByRole("heading", { level: 2, name: "Transcription" });
+    await user.click(await screen.findByRole("button", { name: "Save and continue" }));
     await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
 
     // On Discord now, and the strip says AI is done and no longer skipped.
@@ -370,7 +374,7 @@ describe("coming back to a step that was skipped", () => {
 });
 
 describe("the AI step's context window (#1001, IS-255)", () => {
-  const LABEL = "How much it can read at once";
+  const LABEL = "Context window";
 
   it("asks for it as Admin does, and shows what is in effect", async () => {
     api.fetchBotSettings.mockResolvedValue({
@@ -384,7 +388,7 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     const field = await screen.findByLabelText(LABEL);
     expect(field).toHaveValue(32768);
     expect(field).toHaveAttribute("min", "0");
-    expect(screen.getByText(/In effect/)).toHaveTextContent("32,768");
+    expect(screen.getByText(/Now:/)).toHaveTextContent("32,768");
     expect(screen.getByText(/--ctx-size/)).toBeInTheDocument();
   });
 
@@ -395,28 +399,13 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     expect(field).toHaveValue(0);
     await user.clear(field);
     await user.type(field, "16384");
-    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
     await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
     expect(api.saveBotSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         llm_endpoint_url: "http://ollama:11434/v1",
         llm_context_tokens: 16384,
       }),
-    );
-  });
-
-  it("is saved before the live test runs, so the test is of what was typed", async () => {
-    const user = userEvent.setup();
-    api.testWhisper.mockResolvedValue({ ok: true });
-    api.testLlm.mockResolvedValue({ ok: true, gaps: [] });
-    renderSetup("/setup?step=ai");
-    const field = await screen.findByLabelText(LABEL);
-    await user.clear(field);
-    await user.type(field, "8192");
-    await user.click(screen.getByRole("button", { name: "Test both" }));
-    await waitFor(() => expect(api.testLlm).toHaveBeenCalled());
-    expect(api.saveBotSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ llm_context_tokens: 8192 }),
     );
   });
 
@@ -429,8 +418,8 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     const field = await screen.findByLabelText(LABEL);
     await user.clear(field);
     await user.type(field, "4096");
-    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
-    expect(await screen.findByText("That step was not recorded")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("This step wasn’t saved")).toBeInTheDocument();
     expect(screen.getByText("Input should be a valid integer")).toBeInTheDocument();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
   });
@@ -442,7 +431,7 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     const field = await screen.findByLabelText(LABEL);
     await user.clear(field);
     if (typed) await user.type(field, typed);
-    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
     expect(await screen.findByText("Type a whole number, 0 or more.")).toBeInTheDocument();
     expect(api.saveBotSettings).not.toHaveBeenCalled();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
@@ -452,9 +441,112 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=ai");
     await screen.findByLabelText(LABEL);
-    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
     await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
-    expect(api.saveBotSettings.mock.calls[0][0]).not.toHaveProperty("llm_context_tokens");
+    expect(api.saveBotSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("the AI step's services (#1848)", () => {
+  const transcription = () => within(screen.getByRole("heading", { name: "Transcription" }).closest("section"));
+  const writing = () => within(screen.getByRole("heading", { name: "Summaries and writing" }).closest("section"));
+  const empty = {
+    whisper_endpoint_url: "",
+    llm_endpoint_url: "",
+    llm_context_tokens: 0,
+    asr_provider_resolved: "",
+    llm_provider_resolved: "",
+  };
+
+  it("fills in Claude's address, and asks only for what it can't know", async () => {
+    api.fetchBotSettings.mockResolvedValue(empty);
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    await screen.findByRole("heading", { name: "Summaries and writing" });
+    await user.selectOptions(writing().getByLabelText("Service"), "Claude");
+    expect(writing().queryByLabelText("Address")).toBeNull();
+    await user.type(writing().getByLabelText("API key"), "sk-test");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
+    expect(api.saveBotSettings).toHaveBeenCalledWith({
+      llm_endpoint_url: "https://api.anthropic.com/v1/messages",
+      llm_provider: "anthropic",
+      llm_model: "claude-sonnet-5-6",
+      llm_api_key: "sk-test",
+      llm_context_tokens: 1000000,
+    });
+  });
+
+  it("asks for the address of a server of your own", async () => {
+    api.fetchBotSettings.mockResolvedValue(empty);
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    await screen.findByRole("heading", { name: "Transcription" });
+    await user.selectOptions(transcription().getByLabelText("Service"), "Whisper on your own server");
+    await user.type(transcription().getByLabelText("Address"), "http://gpu:9000");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
+    expect(api.saveBotSettings).toHaveBeenCalledWith({
+      whisper_endpoint_url: "http://gpu:9000",
+      asr_provider: "local_whisper",
+      asr_model: "",
+      whisper_api_key: "",
+    });
+  });
+
+  it("tests what is typed without saving it, and only what is set", async () => {
+    api.fetchBotSettings.mockResolvedValue(empty);
+    api.testLlm.mockResolvedValue({ ok: false, error: "The service refused the API key." });
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    const button = await screen.findByRole("button", { name: "Test it" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await user.selectOptions(writing().getByLabelText("Service"), "Claude");
+    await user.type(writing().getByLabelText("API key"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Test it" }));
+    expect(await writing().findByText("The service refused the API key.")).toBeInTheDocument();
+    expect(api.testLlm).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "anthropic", api_key: "wrong" }),
+    );
+    expect(api.testWhisper).not.toHaveBeenCalled();
+    expect(api.saveBotSettings).not.toHaveBeenCalled();
+    // The answer goes as soon as it is about something else.
+    await user.type(writing().getByLabelText("API key"), "x");
+    expect(writing().queryByText("The service refused the API key.")).toBeNull();
+  });
+
+  it("recognizes what is saved, with its key, and can turn it off", async () => {
+    api.fetchBotSettings.mockResolvedValue({
+      ...empty,
+      whisper_endpoint_url: "https://api.eu.assemblyai.com",
+      asr_provider_resolved: "assemblyai",
+      whisper_api_key_set: true,
+    });
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    await screen.findByRole("heading", { name: "Transcription" });
+    expect(transcription().getByLabelText("Service")).toHaveDisplayValue("AssemblyAI");
+    // Not the address the service usually has, so it is shown.
+    expect(transcription().getByLabelText("Address")).toHaveValue("https://api.eu.assemblyai.com");
+    expect(transcription().getByPlaceholderText(/Saved/)).toBeInTheDocument();
+    await user.selectOptions(transcription().getByLabelText("Service"), "None");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() =>
+      expect(api.saveBotSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ whisper_endpoint_url: "", asr_provider: "auto" }),
+      ),
+    );
+  });
+});
+
+describe("your account", () => {
+  // #1881: a new folder gives Docker a new, empty database.
+  it("says where the old campaigns may be", async () => {
+    renderSetup("/setup?step=you");
+    expect(await screen.findByRole("link", { name: "How to connect it" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("#upgrading-in-a-new-folder"),
+    );
   });
 });
 
@@ -488,7 +580,7 @@ describe("Ready", () => {
     );
 
     renderSetup("/setup?step=ready");
-    expect(await screen.findByRole("heading", { level: 1, name: "Ready" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Wayside Table is ready" })).toBeInTheDocument();
     await waitFor(() => expect(api.finishSetup).toHaveBeenCalled());
 
     // Anything neither done nor skipped when Ready is reached *was* walked
@@ -509,38 +601,38 @@ describe("Ready", () => {
     renderSetup("/setup?step=ready");
 
     expect(
-      await screen.findByText(/3 things were skipped, and they are waiting in Admin/),
+      await screen.findByText("You skipped 3 steps. You can do them any time in Admin."),
     ).toBeInTheDocument();
     await waitFor(() => expect(api.finishSetup).toHaveBeenCalled());
-    expect(screen.getByText("Backups are not set up.")).toBeInTheDocument();
-    expect(screen.getByText("No transcriber.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Set them up" })).toHaveAttribute(
+    expect(screen.getByText("Nobody has checked this server’s backups.")).toBeInTheDocument();
+    expect(screen.getByText(/can’t transcribe or summarize sessions/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
       "href",
       "/admin/backup",
     );
-    expect(screen.getByRole("link", { name: "Set it up" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Set up AI" })).toHaveAttribute(
       "href",
       "/admin/ai",
     );
     // The key is only ever asked here, and nothing in Admin does it: said,
     // with no link into a wizard that is now closed.
-    expect(screen.getByText("The key was not checked.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Check it" })).toBeNull();
+    expect(screen.getByText(/Save a copy of SECRET_KEY/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /encryption key/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /step=/ })).toBeNull();
     for (const link of screen.getAllByRole("link")) {
       expect(link.getAttribute("href")).not.toMatch(/^\/setup/);
     }
     // And the page stays on Ready: it is this visit that finished it.
-    expect(screen.getByRole("heading", { level: 1, name: "Ready" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Wayside Table is ready" })).toBeInTheDocument();
   });
 
   it("says nothing was left out when nothing was", async () => {
     api.fetchSetupState.mockResolvedValue(state(SETUP_STEPS.map((s) => s.id), []));
     renderSetup("/setup?step=ready");
     expect(
-      await screen.findByText("Wayside Table is running, and nothing was left out."),
+      await screen.findByText("Everything is set up."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/waiting in Admin/)).toBeNull();
+    expect(screen.queryByText(/You skipped/)).toBeNull();
     // Whoever set the server up goes on as its administrator (#1848).
     expect(screen.getByRole("link", { name: "Open Admin" })).toHaveAttribute("href", "/admin");
   });
@@ -564,11 +656,11 @@ describe("taking a backup and reading it back", () => {
     });
 
     renderSetup("/setup?step=backups");
-    await screen.findByLabelText(/On this machine, in/);
-    await user.click(screen.getByRole("button", { name: "Take one now, and read it back" }));
+    await screen.findByLabelText("Folder on this server");
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
 
     expect(
-      await screen.findByText(/Took a backup and read it back: 214 tables, 1\.1 GB/),
+      await screen.findByText(/The backup works: 214 tables, 1\.1 GB, 4 minutes ago\./),
     ).toBeInTheDocument();
     expect(api.verifyBackup).toHaveBeenCalledWith("log-1");
   });
@@ -589,13 +681,13 @@ describe("taking a backup and reading it back", () => {
     });
 
     renderSetup("/setup?step=backups");
-    await screen.findByLabelText(/On this machine, in/);
-    await user.click(screen.getByRole("button", { name: "Take one now, and read it back" }));
+    await screen.findByLabelText("Folder on this server");
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
 
-    expect(await screen.findByText(/could not read it back/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn’t read it back/)).toBeInTheDocument();
     expect(screen.getByText(/No local copy of this backup was found/)).toBeInTheDocument();
     // And it does not pretend the backup itself failed.
-    expect(screen.queryByText("The backup did not run")).toBeNull();
+    expect(screen.queryByText("The backup didn’t finish")).toBeNull();
   });
 
   it("names a run that failed, with a way to try again", async () => {
@@ -607,10 +699,10 @@ describe("taking a backup and reading it back", () => {
       ]);
 
     renderSetup("/setup?step=backups");
-    await screen.findByLabelText(/On this machine, in/);
-    await user.click(screen.getByRole("button", { name: "Take one now, and read it back" }));
+    await screen.findByLabelText("Folder on this server");
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
 
-    expect(await screen.findByText("The backup did not run")).toBeInTheDocument();
+    expect(await screen.findByText("The backup didn’t finish")).toBeInTheDocument();
     expect(screen.getByText("pg_dump: no such host")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(api.verifyBackup).not.toHaveBeenCalled();
@@ -625,7 +717,7 @@ describe("the key step", () => {
     // The heading comes from the address, so wait for the step's own body —
     // otherwise this would be reading an empty card and calling it clean.
     expect(
-      await screen.findByText(/A backup restored without it cannot read any of them\./),
+      await screen.findByText(/Without it, a restored backup can’t read/),
     ).toBeInTheDocument();
 
     expect(document.body.textContent).not.toMatch(/SECRET_KEY\s*=/);
@@ -637,7 +729,7 @@ describe("the key step", () => {
     renderSetup("/setup?step=key");
     expect(
       await screen.findByText(
-        /All 2 encrypted settings can be read with the key this server is running with/,
+        /This server can read all 2 of its encrypted settings/,
       ),
     ).toBeInTheDocument();
   });
@@ -651,7 +743,7 @@ describe("the key step", () => {
     });
     renderSetup("/setup?step=key");
     expect(
-      await screen.findByText(/2 of 3 cannot be read with the key this server is running with/),
+      await screen.findByText(/can’t read 2 of its 3 encrypted settings/),
     ).toBeInTheDocument();
     expect(screen.getByText(/the bot’s Discord token and the bot’s key/)).toBeInTheDocument();
   });
@@ -665,7 +757,7 @@ describe("the key step", () => {
     });
     renderSetup("/setup?step=key");
     expect(
-      await screen.findByText(/Nothing on this server is encrypted yet/),
+      await screen.findByText(/hasn’t stored any passwords or keys yet/),
     ).toBeInTheDocument();
   });
 });
@@ -676,27 +768,27 @@ describe("the bot's key", () => {
   it("is not made until it is asked for, and is then shown once", async () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=discord");
-    await screen.findByLabelText(/Where the bot runs/);
+    await screen.findByLabelText("The bot’s address");
 
     expect(api.regenerateBotApiKey).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Make the bot’s key" }));
+    await user.click(screen.getByRole("button", { name: "Make a key" }));
 
     expect(await screen.findByText("BOT_API_KEY=abc123")).toBeInTheDocument();
-    expect(screen.getByText(/it is not shown again/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Make the bot’s key" })).toBeNull();
+    expect(screen.getByText(/shows it\s+only once/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make a key" })).toBeNull();
   });
 
   it("says when the browser didn't copy it (#1687)", async () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=discord");
-    await user.click(await screen.findByRole("button", { name: "Make the bot’s key" }));
+    await user.click(await screen.findByRole("button", { name: "Make a key" }));
     await screen.findByText("BOT_API_KEY=abc123");
     // Plain http: there is no clipboard at all.
     const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     try {
       await user.click(screen.getByRole("button", { name: "Copy" }));
-      expect(await screen.findByText(/This browser didn’t copy it/)).toBeInTheDocument();
+      expect(await screen.findByText(/Your browser didn’t copy it/)).toBeInTheDocument();
     } finally {
       if (had) Object.defineProperty(navigator, "clipboard", had);
       else delete navigator.clipboard;
@@ -712,7 +804,7 @@ describe("the bot's key", () => {
     });
     renderSetup("/setup?step=discord");
     expect(await screen.findByRole("button", { name: "Make a new key" })).toBeInTheDocument();
-    expect(screen.getByText(/stops the running bot until its environment/)).toBeInTheDocument();
+    expect(screen.getByText(/the bot stops working until you add it/)).toBeInTheDocument();
   });
 });
 
@@ -720,13 +812,13 @@ describe("Discord, since D139 dropped the token field", () => {
   it("has no token field, and checks the bot is signed in instead", async () => {
     const user = userEvent.setup();
     renderSetup("/setup?step=discord");
-    await screen.findByLabelText(/Where the bot runs/);
+    await screen.findByLabelText("The bot’s address");
 
     expect(screen.queryByLabelText(/Discord token/)).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+    await user.click(screen.getByRole("button", { name: "Check the bot" }));
 
-    expect(await screen.findByText(/Signed in as QuestBoard#0420, in 2 servers/)).toBeInTheDocument();
+    expect(await screen.findByText(/signed in as QuestBoard#0420, in 2 Discord servers/)).toBeInTheDocument();
   });
 
   it("reports when the bot answered but is not signed in", async () => {
@@ -740,12 +832,12 @@ describe("Discord, since D139 dropped the token field", () => {
     });
     const user = userEvent.setup();
     renderSetup("/setup?step=discord");
-    await screen.findByLabelText(/Where the bot runs/);
+    await screen.findByLabelText("The bot’s address");
 
-    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+    await user.click(screen.getByRole("button", { name: "Check the bot" }));
 
     expect(
-      await screen.findByText(/The bot answered, but it is not signed in to Discord\./),
+      await screen.findByText(/it isn’t signed in to Discord\./),
     ).toBeInTheDocument();
   });
 
@@ -760,9 +852,9 @@ describe("Discord, since D139 dropped the token field", () => {
     });
     const user = userEvent.setup();
     renderSetup("/setup?step=discord");
-    await screen.findByLabelText(/Where the bot runs/);
+    await screen.findByLabelText("The bot’s address");
 
-    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+    await user.click(screen.getByRole("button", { name: "Check the bot" }));
 
     expect(
       await screen.findByText("The bot answered but does not have this server's key."),
@@ -777,6 +869,6 @@ describe("who this page is for", () => {
     mockAuth = { user: { id: "u2", is_admin: false }, loading: false };
     renderSetup("/setup?step=you");
     expect(await screen.findByText("Home is here")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 1, name: "You" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Your account" })).toBeNull();
   });
 });

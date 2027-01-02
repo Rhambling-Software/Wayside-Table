@@ -276,7 +276,7 @@ describe("what a save sends and shows (#1679, #1622, #1623)", () => {
   it.each([
     ["Silence longer than", "", "Type a whole number from 100 to 60000."],
     ["Anything quieter than", "0", "Type a whole number from -60 to -10."],
-    [/How much it can read at once/, "", "Type a whole number, 0 or more."],
+    [/Context window/, "", "Type a whole number, 0 or more."],
   ])("stops at a number box it can't save: %s holding %j", async (label, typed, message) => {
     usersApi.fetchBotSettings.mockResolvedValue(TRIMMING);
     const user = userEvent.setup();
@@ -312,7 +312,7 @@ describe("what a save sends and shows (#1679, #1622, #1623)", () => {
     await screen.findByText("Saved");
     expect(usersApi.saveBotSettings.mock.calls[0][0]).not.toHaveProperty("llm_context_tokens");
 
-    const box = screen.getByLabelText(/How much it can read at once/);
+    const box = screen.getByLabelText(/Context window/);
     await user.clear(box);
     await user.type(box, "8192");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -403,7 +403,7 @@ it("sends each side's address, model and key as its own, in the tests and in the
   fill(writing, "Kind of server", "anthropic");
   fill(writing, "Model", "writing-model");
   fill(writing, "Key", "writing-key");
-  fill(writing, "How much it can read at once", "64000");
+  fill(writing, "Context window", "64000");
   await user.click(screen.getByRole("radio", { name: /Straight to prose/ }));
   await user.click(screen.getByRole("radio", { name: /1 pass/ }));
   await user.click(screen.getByRole("switch", { name: "Let campaigns bring their own" }));

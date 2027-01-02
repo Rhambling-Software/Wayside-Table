@@ -10,7 +10,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { isPristine, namesOf, setupStepHref, useFirstRunOffer } from "./firstRun.js";
+import { isPristine, setupStepHref, useFirstRunOffer } from "./firstRun.js";
 
 const api = vi.hoisted(() => ({ fetchSetupState: vi.fn() }));
 vi.mock("./api/setup.js", () => ({ fetchSetupState: api.fetchSetupState }));
@@ -52,14 +52,7 @@ describe("pristine", () => {
   });
 });
 
-describe("naming what is waiting", () => {
-  it("reads as a sentence, however many there are", () => {
-    expect(namesOf(["backups"])).toBe("backups");
-    expect(namesOf(["backups", "ai"])).toBe("backups and the models");
-    expect(namesOf(["backups", "ai", "discord"])).toBe("backups, the models and Discord");
-    expect(namesOf([])).toBe("");
-  });
-
+describe("a step's address", () => {
   it("points at the step rather than at the wizard's front", () => {
     expect(setupStepHref("backups")).toBe("/setup?step=backups");
   });

@@ -1,0 +1,1 @@
+- **[webapp] The pages for setting up a new server use the whole screen,** with the steps at the side and a check beside each setting. The AI step now asks for the service, model and API key, and knows the address of Claude, OpenAI, Groq and AssemblyAI. (#1848)

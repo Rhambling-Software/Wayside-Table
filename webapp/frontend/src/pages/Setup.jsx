@@ -1,58 +1,28 @@
 /**
- * Setting up a new server — `/setup` (PUB-8; `IS-251`–`IS-258`, D70).
+ * Setting up a new server — `/setup` (PUB-8; `IS-251`–`IS-258`, D70, #1848).
  *
- * Seven screens: the six the server records and Ready. Every one of them can
- * be skipped, every skip is remembered, and nothing here ever blocks — D70
- * settled that an unfinished setup **reminds**, and the whole surface is built
- * around it. `POST /api/setup/finish` does not care what is outstanding, Ready
- * is reachable from any step, and what was left waits as a list in Admin
- * rather than as a banner that nags (`IS-258`).
+ * Six steps and Finish. Nothing here blocks (D70): a step can be skipped,
+ * Finish is reachable from any of them, and what was skipped waits in Admin.
  *
  * **Each step is an address.** `?step=backups` is the step, so the browser's
- * back button works, the strip is a row of real links back to a step already
- * walked, and Admin's waiting list can point at the one thing it is about.
- * With no `step` the page opens on the first one the server has not recorded,
- * which is what makes a closed tab cost nothing: the outcome of a step is
- * written as the person leaves it, not at the end.
+ * back button works and the list of steps is a row of real links. With no
+ * `step` the page opens on the first one the server has not recorded. A step's
+ * outcome is written as the person leaves it, so a closed tab costs nothing.
  *
  * **Nothing here writes a setting of its own.** Every step drives the endpoint
- * that already owns what it configures — Backups, Retention, Bot Settings and
- * the two AI test buttons, all of which already validate, audit and encrypt.
- * `/api/setup/*` records only which steps were done and which were skipped.
+ * that already owns what it configures. `/api/setup/*` records only which
+ * steps were done and which were skipped.
  *
- * Two departures from the drawing, both decided on #728 before building:
+ * - **The key step shows no key material** (D88). `SECRET_KEY` is what every
+ *   other secret is encrypted with, and no endpoint returns it.
+ * - **The backup step reads the archive back, it does not restore it** (D87).
+ *   With no local copy the server answers `verified: false` and says why.
+ * - **The bot's key is made on request.** Making one when the step opens would
+ *   replace the key of a bot that is already running.
  *
- * 1. **The key step shows no key material.** The drawing prints
- *    `QB_SECRET_KEY=2f9c…a41e` with a Copy button beside it. `SECRET_KEY` is
- *    the key every other secret is encrypted *with*, the settings layer's rule
- *    is that a secret is never returned, and the operator put this one in the
- *    environment themselves — so there is no endpoint that could answer, and
- *    adding one would be the worst thing on this page. The step says where the
- *    key lives, says what a backup restored without it cannot read (the
- *    drawing's own sentence, and the one that matters), and confirms that the
- *    key this server is running with can still read what was stored under it,
- *    from `secrets-health`. The checkbox and the skip stay.
- * 2. **The backup step reads the archive back rather than restoring it.** The
- *    drawing says "check it restores"; what runs is `pg_restore --list`. A
- *    restore rehearsal from a web request is a far larger and riskier thing,
- *    so the words say "read it back" and claim no more. When the backup has
- *    been shipped off-host the server answers `verified: false` with a
- *    sentence saying there is no local copy to read — that is #753, a known
- *    defect, and this draws it rather than papering over it.
- *
- * And three smaller ones, all of them the build's rather than a redesign:
- *
- * - **The card is not `pub--wide`.** `wide` in a still means "fill the still";
- *   in the product it means up to 1560 px, and a form at that measure is
- *   unreadable. Help settled this, and Licences, Privacy and Accessibility
- *   followed it one PR ago.
- * - **"You" can be skipped too.** The drawing gives it only a Next, but the
- *   owner's decision is "seven steps, each skippable" and a step that is the
- *   only exception is the one somebody will be stuck on.
- * - **The bot's key is made on request, not on arrival.** The drawing shows it
- *   already made. Generating one the moment the step is opened would silently
- *   rotate the key of a bot that is already running, every time somebody
- *   looked at the page.
+ * The layout is the page's own: the list of steps at the side, settings on the
+ * left and the check that they work beside them. On a narrow screen the list
+ * folds into one line.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -65,7 +35,10 @@ import {
   Field,
   Form,
   Icon,
+  List,
+  ListRow,
   Segmented,
+  Select,
   cx,
   useAsync,
 } from "../ui/index.js";
@@ -73,8 +46,10 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./admin/ContextWindowField.jsx";
+import { TRANSCRIBERS, WRITERS, serviceFor } from "./setup/aiServices.js";
 import { focusSoon } from "../utils/focusSoon.js";
 import { readNumber, readNumbers } from "../utils/readNumber.js";
+import { sameService } from "../utils/sameService.js";
 import { pageTitle } from "../vocabulary.js";
 import {
   READY,
@@ -104,7 +79,7 @@ import {
 } from "../api/users.js";
 import "./Setup.css";
 
-const TITLE = "Setting up this server";
+const TITLE = "Set up this server";
 
 /* ── Saying how big, and how long ago ─────────────────────────────────────── */
 
@@ -143,87 +118,119 @@ export function ago(iso, now = Date.now()) {
 /* ── The pieces every step shares ─────────────────────────────────────────── */
 
 /**
- * The step strip: where this is in the seven, and the way back to any of them.
+ * The list of steps, and the way to any of them.
  *
- * An ordered list, because the steps are in an order. The current one carries
- * `aria-current="step"`, and done and skipped are said in words as well —
- * a colour and a glyph from a stylesheet are not a state anybody's screen
- * reader has to report.
- *
- * The words are an `aria-label` rather than a visually hidden span, and that
- * is not a preference. The drawing draws the tick and the turned arrow as
- * `::before` content (`Setup.css`), and **Chromium folds generated content
- * into the accessible name**: with a hidden span the name came out as
- * "✓ You — done" in a real browser and "You — done" under jsdom, so the unit
- * tests passed and the journeys did not. A label states the name outright and
- * both agree. It keeps the visible text inside it ("Backups" in "Backups,
- * skipped"), which is WCAG 2.5.3, and the glyph goes back to being decoration.
+ * The current one carries `aria-current="step"`, and done and skipped are said
+ * in words as well as drawn. After Finish the steps are no longer places to go
+ * (D108): the server refuses their writes, so the links become plain text.
  */
-function Strip({ current, state }) {
+function Steps({ current, state }) {
+  const [open, setOpen] = useState(false);
   const done = state?.done ?? [];
   const skipped = state?.skipped ?? [];
-  /* Once this visit has finished setup the steps are no longer places to go
-     (D108): the server refuses their writes, so the strip becomes a record of
-     what happened rather than a row of links into a closed wizard. The pill
-     is a `span` then, styled as the links are (`Setup.css`), and the state
-     words are text rather than a label, since a name is a link's to state. */
   const closed = Boolean(state?.completed_at);
+  const all = [...SETUP_STEPS, READY];
+  const here = all.findIndex((s) => s.id === current);
   return (
-    <ol className="wiz" aria-label="The steps of setting up">
-      {[...SETUP_STEPS, READY].map((s) => {
-        const on = s.id === current;
-        const isDone = !on && done.includes(s.id);
-        const isSkipped = !on && skipped.includes(s.id);
-        const said = isDone ? `${s.chip}, done` : isSkipped ? `${s.chip}, skipped` : undefined;
-        return (
-          <li key={s.id} className={cx(on && "is-on", isDone && "is-done", isSkipped && "is-skip")}>
-            {closed ? (
-              <span className="wiz__step" aria-current={on ? "step" : undefined}>
-                {s.chip}
-                {said && <span className="sr-only">{isDone ? ", done" : ", skipped"}</span>}
+    <nav className="su__nav" aria-label="Setup steps">
+      <button
+        type="button"
+        className="su__where"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span>
+          <b>
+            Step {here + 1} of {all.length}
+          </b>{" "}
+          {all[here].chip}
+        </span>
+        <span className="su__all">{open ? "Hide steps" : "All steps"}</span>
+      </button>
+      <ol className={cx("su__steps", open && "is-open")}>
+        {all.map((s, i) => {
+          const on = s.id === current;
+          const isDone = !on && done.includes(s.id);
+          const isSkipped = !on && skipped.includes(s.id);
+          const body = (
+            <>
+              <span className="su__n" aria-hidden="true">
+                {isDone ? "✓" : i + 1}
               </span>
-            ) : (
-              <a
-                href={setupStepHref(s.id)}
-                aria-current={on ? "step" : undefined}
-                aria-label={said}
-              >
+              <span>
                 {s.chip}
-              </a>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+                {isDone && <span className="sr-only">, done</span>}
+                {isSkipped && (
+                  <>
+                    <span className="sr-only">, skipped</span>
+                    <small aria-hidden="true">Skipped</small>
+                  </>
+                )}
+              </span>
+            </>
+          );
+          return (
+            <li key={s.id} className={cx(on && "is-on", isDone && "is-done", isSkipped && "is-skip")}>
+              {closed ? (
+                <span className="su__step" aria-current={on ? "step" : undefined}>
+                  {body}
+                </span>
+              ) : (
+                <a
+                  className="su__step"
+                  href={setupStepHref(s.id)}
+                  aria-current={on ? "step" : undefined}
+                  onClick={() => setOpen(false)}
+                >
+                  {body}
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
 /**
- * The foot of a step: the way on, and the way past.
- *
- * `onNext` may be a promise — a step that has something to save saves it
- * first and does not move on if the save failed, which is why the failure is
- * drawn here rather than swallowed by the navigation.
+ * The foot of a step: the way on, and the way past. A step with something to
+ * save saves it first, and does not move on if that failed.
  */
-function StepFoot({ step, leave, disabledWhy }) {
+function StepFoot({ step, leave, disabledWhy, children }) {
   return (
-    <div className="row-wrap">
+    <div className="su__foot">
+      {children}
       <Button
         variant="primary"
+        size="lg"
         busy={leave.busy && leave.outcome === "done"}
         why={disabledWhy}
         onClick={() => leave.go("done")}
       >
-        {step.next}
+        {step.id === "you" ? "Continue" : "Save and continue"}
       </Button>
-      <Button
-        variant="ghost"
-        busy={leave.busy && leave.outcome === "skipped"}
-        onClick={() => leave.go("skipped")}
-      >
-        {step.id === "key" ? "Skip" : "Skip for now"}
-      </Button>
+      {step.id !== "you" && (
+        <Button
+          variant="ghost"
+          size="lg"
+          busy={leave.busy && leave.outcome === "skipped"}
+          onClick={() => leave.go("skipped")}
+        >
+          Skip this step
+        </Button>
+      )}
     </div>
+  );
+}
+
+/** A box beside the settings: what is checked, or one of two things to set. */
+function Box({ title, children }) {
+  return (
+    <section className="su__box">
+      <h2>{title}</h2>
+      {children}
+    </section>
   );
 }
 
@@ -240,7 +247,7 @@ function Said({ ok, children }) {
 /** Next on a step whose settings never arrived: there is nothing to save, and
  *  recording the step as done would say there had been (#1680). */
 const NOT_LOADED =
-  "Wayside Table hasn’t loaded this step’s settings, so there is nothing to save. Wait for them to appear, or skip this step.";
+  "This step’s settings haven’t loaded, so there is nothing to save. Wait for them, or skip this step.";
 
 /** A call that failed, with the only thing worth offering: another go. */
 function Failed({ title, run }) {
@@ -254,24 +261,45 @@ function Failed({ title, run }) {
         </Button>
       }
     >
-      {run.error?.message ?? "The server did not say why."}
+      {run.error?.message ?? "The server didn’t say why."}
     </Banner>
   );
 }
 
-/* ── You (IS-251) ─────────────────────────────────────────────────────────── */
+/* ── Your account (IS-251) ────────────────────────────────────────────────── */
+
+const NEW_FOLDER =
+  "https://github.com/Rhambling-Software/Wayside-Table/blob/main/docs/OPERATIONS.md#upgrading-in-a-new-folder";
 
 function YouStep({ user, foot }) {
   const name = user?.effective_display_name || user?.display_name || "this account";
   return (
     <>
-      <p className="pub__lead">
-        You signed in as <b>{name}</b>
-        {user?.email ? ` (${user.email})` : ""}. This account becomes this server’s first
-        administrator: it can see every account and every campaign’s settings, and nothing
-        inside a campaign it is not in.
-      </p>
-      <p className="pub__small">Another administrator can be made later, in Admin → Users.</p>
+      <div className="su__cols">
+        <div>
+          <p>
+            You’re signed in as <b>{name}</b>
+            {user?.email ? ` (${user.email})` : ""}. You’re this server’s first administrator. You
+            can add others later in Admin → Users.
+          </p>
+          {/* A new folder gives Docker a new, empty database (#1881). */}
+          <p className="pub__small">
+            Did you expect your campaigns here? This server’s database is new and empty. Your old
+            one is probably still on this machine.{" "}
+            <a href={NEW_FOLDER} target="_blank" rel="noreferrer">
+              How to connect it
+            </a>
+          </p>
+        </div>
+        <Box title="What an administrator can do">
+          <ul>
+            <li>Change this server’s settings</li>
+            <li>Manage accounts</li>
+            <li>See how much space each campaign uses</li>
+          </ul>
+          <p>An administrator can’t open a campaign they don’t belong to.</p>
+        </Box>
+      </div>
       {foot()}
     </>
   );
@@ -338,7 +366,7 @@ function BackupsStep({ foot, registerSave }) {
     if (!form) throw new Error(NOT_LOADED);
     const keep = readNumber(form.retention_count, { min: 1 });
     setKeepError(keep.error ?? null);
-    if (keep.error) throw new Error(`Keep the last: ${keep.error}`);
+    if (keep.error) throw new Error(`Number of backups to keep: ${keep.error}`);
     await saveBackupConfig({
       enabled: form.enabled,
       destination_path: form.destination_path,
@@ -360,89 +388,85 @@ function BackupsStep({ foot, registerSave }) {
     const row = await waitForRun(known, Date.now() + POLL_UNTIL_MS);
     if (!row) {
       throw new Error(
-        "The backup is still running. It will be in Admin → Backup when it finishes.",
+        "The backup is still running. You’ll find it in Admin → Backup when it finishes.",
       );
     }
     if (row.status !== "success") {
-      throw new Error(row.error_message || "The backup did not finish, and said no more.");
+      throw new Error(row.error_message || "The server didn’t say why.");
     }
     return verifyBackup(row.id);
   });
 
   const result = check.status === "done" ? check.result : null;
   const noRclone = c?.rclone_available === false && Boolean(form?.remote);
+  const facts = [
+    result?.entries && `${result.entries} tables`,
+    result?.size_bytes && bytes(result.size_bytes),
+    ago(result?.taken_at),
+  ].filter(Boolean);
 
   return (
     <>
-      <p className="pub__lead">
-        Where a copy of everything goes, and how often. A backup that only lives on this
-        machine dies with it.
-      </p>
-
-      {config.busy && <Busy>Reading this server’s backup settings…</Busy>}
-      {config.failed && <Failed title="The backup settings would not load" run={config} />}
+      {config.busy && <Busy>Loading the backup settings…</Busy>}
+      {config.failed && <Failed title="The backup settings didn’t load" run={config} />}
 
       {form && (
-        <Form noValidate onSubmit={() => check.run()}>
-          <div className="form__two">
+        <Form className="su__cols" noValidate onSubmit={() => check.run()}>
+          <div>
             <Field
-              label="On this machine, in"
+              label="Folder on this server"
               value={form.destination_path}
-              hint={c?.backup_root ? `A folder under ${c.backup_root}.` : undefined}
+              hint={c?.backup_root ? `Inside ${c.backup_root}.` : undefined}
               onChange={(e) => edit({ destination_path: e.target.value })}
             />
             <Field
-              label="Keep the last"
+              label="Number of backups to keep"
               type="number"
               min="1"
               inputMode="numeric"
               value={form.retention_count}
-              hint="Older ones are removed as new ones are taken."
+              hint="Wayside Table deletes older ones."
               error={keepError}
               onChange={(e) => {
                 setKeepError(null);
                 edit({ retention_count: e.target.value });
               }}
             />
+            <Field
+              label="Copy each backup to"
+              value={form.remote}
+              placeholder="remote:folder"
+              hint="An rclone destination. Without a copy somewhere else, you lose the backups if this server’s disk fails."
+              error={
+                noRclone
+                  ? "rclone isn’t installed on this server, so this copy will fail. The backup on this server still works."
+                  : undefined
+              }
+              onChange={(e) => edit({ remote: e.target.value })}
+            />
           </div>
-          <Field
-            label="And somewhere else"
-            value={form.remote}
-            placeholder="An rclone destination, if you have one"
-            hint="Credentials belong in rclone’s own config, not here."
-            error={
-              noRclone
-                ? "rclone is not installed in this image, so the copy off-host will fail. The backup itself is still written and kept."
-                : undefined
-            }
-            onChange={(e) => edit({ remote: e.target.value })}
-          />
-
-          <div className="row-wrap">
-            <Button type="submit" busy={check.busy}>
-              Take one now, and read it back
-            </Button>
-            {check.busy && (
-              <Busy since={check.since} usually="usually under a minute">
-                Taking a backup and reading it back…
-              </Busy>
-            )}
+          <Box title="Check it">
+            <p>Makes a backup with these settings and reads it back.</p>
+            <div className="row-wrap">
+              <Button type="submit" busy={check.busy}>
+                Back up now
+              </Button>
+              {check.busy && (
+                <Busy since={check.since} usually="usually under a minute">
+                  Backing up…
+                </Busy>
+              )}
+            </div>
             {result?.verified && (
               <Said ok>
-                Took a backup and read it back
-                {result.entries ? `: ${result.entries} tables` : ""}
-                {result.size_bytes ? `, ${bytes(result.size_bytes)}` : ""}
-                {ago(result.taken_at) ? `, ${ago(result.taken_at)}` : ""}.
+                The backup works{facts.length > 0 && `: ${facts.join(", ")}`}.
               </Said>
             )}
             {result && !result.verified && (
-              <Said>
-                Took a backup, and could not read it back. {result.detail}
-              </Said>
+              <Said>Wayside Table made a backup but couldn’t read it back. {result.detail}</Said>
             )}
-          </div>
-
-          {check.failed && <Failed title="The backup did not run" run={check} />}
+            {check.failed && <Failed title="The backup didn’t finish" run={check} />}
+          </Box>
         </Form>
       )}
 
@@ -460,8 +484,8 @@ function BackupsStep({ foot, registerSave }) {
 const SECRET_NAMES = {
   discord_bot_token: "the bot’s Discord token",
   bot_api_key: "the bot’s key",
-  whisper_config: "the transcriber’s key",
-  llm_config: "the summarizer’s key",
+  whisper_config: "the transcription key",
+  llm_config: "the summary key",
   smtp_config: "the mail password",
   backup_config: "the backup settings",
 };
@@ -485,73 +509,64 @@ function KeyStep({ foot }) {
 
   return (
     <>
-      <p className="pub__lead">
-        Wayside Table encrypts the bot’s token, the AI keys and the mail password with this
-        key. <b>A backup restored without it cannot read any of them.</b>
-      </p>
-      <p>
-        The key is <code>SECRET_KEY</code> in this server’s environment — the <code>.env</code>{" "}
-        file beside <code>docker-compose.yml</code>. You set it; Wayside Table never shows it
-        back, here or anywhere else, because it is the key everything else is encrypted with.
-      </p>
-      <p className="pub__small">
-        Put a copy wherever you keep passwords, and not in the backup itself.
-      </p>
-
-      {health.busy && <Busy>Checking what this key can read…</Busy>}
-      {health.failed && <Failed title="The check would not run" run={health} />}
-      {h && total === 0 && (
-        <Said ok>
-          Nothing on this server is encrypted yet, so there is nothing to check. The moment
-          you set the bot’s token or an AI key, this is the key that protects it.
-        </Said>
-      )}
-      {h && total > 0 && unreadable.length === 0 && (
-        <Said ok>
-          All {total} encrypted settings can be read with the key this server is running
-          with.
-        </Said>
-      )}
-      {h && unreadable.length > 0 && (
-        <Said>
-          {unreadable.length} of {total} cannot be read with the key this server is running
-          with: {listOf(unreadable)}. They were saved under a different key, and will have to
-          be set again.
-        </Said>
-      )}
-      {h && (h.plaintext?.length ?? 0) > 0 && (
-        <p className="pub__small">
-          {h.plaintext.length} of them are still stored in clear text and will be encrypted
-          at the next restart: {listOf(h.plaintext)}.
-        </p>
-      )}
-
-      <Check
-        label="I have kept a copy somewhere safe"
-        hint="Somewhere that is not this machine, and not the backup."
-        checked={kept}
-        onChange={setKept}
-      />
-      {/* The gate is the step's, not the page's: the box is the only thing
-          that knows. The button stays in the tab order and says why it will
-          not fire (`Button why`), and Skip is beside it either way — D70 is
-          that nothing here blocks, and a gate you cannot walk past would. */}
+      <div className="su__cols">
+        <div>
+          <p>
+            Wayside Table encrypts the passwords and keys it stores, such as the bot’s key and your
+            AI keys. The encryption key is <code>SECRET_KEY</code> in the <code>.env</code> file,
+            next to <code>docker-compose.yml</code>.
+          </p>
+          <p>
+            <b>Without it, a restored backup can’t read those passwords and keys.</b> Keep a copy in
+            your password manager, not with the backups.
+          </p>
+          <Check label="I saved a copy of the key" checked={kept} onChange={setKept} />
+        </div>
+        <Box title="Check it">
+          {health.busy && <Busy>Checking…</Busy>}
+          {health.failed && <Failed title="The check didn’t run" run={health} />}
+          {h && total === 0 && (
+            <Said ok>This server hasn’t stored any passwords or keys yet, so there is nothing to check.</Said>
+          )}
+          {h && total > 0 && unreadable.length === 0 && (
+            <Said ok>
+              {total === 1
+                ? "This server can read its 1 encrypted setting with the key."
+                : `This server can read all ${total} of its encrypted settings with the key.`}
+            </Said>
+          )}
+          {h && unreadable.length > 0 && (
+            <Said>
+              This server can’t read {unreadable.length} of its {total} encrypted settings with the
+              key: {listOf(unreadable)}. They were saved with a different key. Enter them again in
+              Admin.
+            </Said>
+          )}
+          {h && (h.plaintext?.length ?? 0) > 0 && (
+            <p className="pub__small">
+              Not encrypted yet: {listOf(h.plaintext)}. The next restart encrypts{" "}
+              {h.plaintext.length === 1 ? "it" : "them"}.
+            </p>
+          )}
+        </Box>
+      </div>
+      {/* Skip is beside it either way: nothing here blocks (D70). */}
       {foot(kept ? null : "Tick the box once you have a copy of the key.")}
     </>
   );
 }
 
-/* ── What is kept (IS-254) ────────────────────────────────────────────────── */
+/* ── Recordings and transcripts (IS-254) ────────────────────────────────────────────────── */
 
 const AUDIO_MODES = [
-  { value: "trash_after_approval", label: "Move it to the trash once approved" },
-  { value: "retain_days", label: "Keep for" },
-  { value: "retain_indefinitely", label: "Keep it" },
+  { value: "trash_after_approval", label: "Until its summary is approved" },
+  { value: "retain_days", label: "For some days" },
+  { value: "retain_indefinitely", label: "Forever" },
 ];
 
 const TRANSCRIPT_MODES = [
-  { value: "retain_indefinitely", label: "Keep them" },
-  { value: "retain_months", label: "Keep for" },
+  { value: "retain_indefinitely", label: "Forever" },
+  { value: "retain_months", label: "For some months" },
 ];
 
 function RetentionStep({ foot, registerSave }) {
@@ -597,214 +612,322 @@ function RetentionStep({ foot, registerSave }) {
 
   return (
     <>
-      <p className="pub__lead">
-        Every campaign starts from these. The consequence of each is beside it.
-      </p>
-
-      {policy.busy && <Busy>Reading what this server keeps…</Busy>}
-      {policy.failed && <Failed title="The retention settings would not load" run={policy} />}
+      {policy.busy && <Busy>Loading the settings…</Busy>}
+      {policy.failed && <Failed title="The settings didn’t load" run={policy} />}
 
       {form && (
-        <div>
-          <div className="ret">
-            <div className="ret__h">
-              <b>Recordings</b>
-              <span className="faint">the audio itself</span>
-            </div>
-            <Segmented
-              label="What happens to a recording"
-              options={AUDIO_MODES}
-              value={form.audio_mode}
-              onChange={(audio_mode) => edit({ audio_mode })}
-            />
-            {form.audio_mode === "retain_days" && (
-              <Field
-                label="Days"
-                type="number"
-                min="1"
-                inputMode="numeric"
-                value={form.audio_days}
-                error={errors.audio_days}
-                onChange={(e) => {
-                  setErrors((was) => ({ ...was, audio_days: undefined }));
-                  edit({ audio_days: e.target.value });
-                }}
-              />
-            )}
-            <p className="form__hint">
-              <Icon name="warning" /> Audio is the most personal thing this server will hold:
-              it is everyone at the table, in their own voice.
-            </p>
+        <>
+          <div className="su__cols">
+            <Box title="Recordings">
+              <div className="su__set">
+                <span className="form__lab" aria-hidden="true">
+                  Keep a recording
+                </span>
+                <Segmented
+                  label="Keep a recording"
+                  options={AUDIO_MODES}
+                  value={form.audio_mode}
+                  onChange={(audio_mode) => edit({ audio_mode })}
+                />
+              </div>
+              {form.audio_mode === "retain_days" && (
+                <Field
+                  label="Days"
+                  type="number"
+                  min="1"
+                  inputMode="numeric"
+                  value={form.audio_days}
+                  error={errors.audio_days}
+                  onChange={(e) => {
+                    setErrors((was) => ({ ...was, audio_days: undefined }));
+                    edit({ audio_days: e.target.value });
+                  }}
+                />
+              )}
+              <p className="form__hint">A recording is everyone at the table, in their own voice.</p>
+            </Box>
+            <Box title="Transcripts">
+              <div className="su__set">
+                <span className="form__lab" aria-hidden="true">
+                  Keep a transcript
+                </span>
+                <Segmented
+                  label="Keep a transcript"
+                  options={TRANSCRIPT_MODES}
+                  value={form.transcript_mode}
+                  onChange={(transcript_mode) => edit({ transcript_mode })}
+                />
+              </div>
+              {form.transcript_mode === "retain_months" && (
+                <Field
+                  label="Months"
+                  type="number"
+                  min="1"
+                  inputMode="numeric"
+                  value={form.transcript_months}
+                  error={errors.transcript_months}
+                  onChange={(e) => {
+                    setErrors((was) => ({ ...was, transcript_months: undefined }));
+                    edit({ transcript_months: e.target.value });
+                  }}
+                />
+              )}
+              <p className="form__hint">
+                Once the recording is gone, the transcript is the only record of what was said.
+              </p>
+            </Box>
           </div>
-
-          <div className="ret">
-            <div className="ret__h">
-              <b>Transcripts</b>
-              <span className="faint">the words</span>
-            </div>
-            <Segmented
-              label="What happens to a transcript"
-              options={TRANSCRIPT_MODES}
-              value={form.transcript_mode}
-              onChange={(transcript_mode) => edit({ transcript_mode })}
-            />
-            {form.transcript_mode === "retain_months" && (
-              <Field
-                label="Months"
-                type="number"
-                min="1"
-                inputMode="numeric"
-                value={form.transcript_months}
-                error={errors.transcript_months}
-                onChange={(e) => {
-                  setErrors((was) => ({ ...was, transcript_months: undefined }));
-                  edit({ transcript_months: e.target.value });
-                }}
-              />
-            )}
-            <p className="form__hint">
-              A transcript that goes waits in the trash first, as audio does. Where audio has already
-              gone, it is the only record of a session.
-            </p>
-          </div>
-        </div>
+          <p className="form__hint">
+            Deleted recordings and transcripts wait in the trash first. A GM can choose differently
+            for their own campaign.
+          </p>
+        </>
       )}
 
-      {/* The drawing says "A GM can be stricter, never looser". That is not so
-          of this default: D24 keeps a default and a cap, and a campaign may
-          set a longer span than the default, up to the cap. */}
-      <p className="pub__small">
-        A campaign’s GM can set a different span for their own campaign. This is what this
-        server does otherwise.
-      </p>
       {foot()}
     </>
   );
 }
 
-/* ── The models (IS-255) ──────────────────────────────────────────────────── */
+/* ── AI (IS-255) ──────────────────────────────────────────────────────────── */
+
+const NONE = { value: "", label: "None" };
+
+/** What the form holds for one side, from what the server says is stored. */
+const sideOf = (services, { url, provider, model, window }) => ({
+  service: serviceFor(services, url, provider)?.id ?? "",
+  url: url ?? "",
+  model: model ?? "",
+  key: "",
+  window,
+});
+
+/**
+ * One of the two services: which, where, its model and its key.
+ *
+ * A hosted service's address is known, so it is filled in and not shown — unless
+ * the saved one differs, such as AssemblyAI's address in the EU.
+ */
+function ServiceBox({ title, lead, services, side, edit, saved, children }) {
+  const service = services.find((s) => s.id === side.service);
+  const keyKept = saved.keySet && sameService(side.url, saved.url);
+  const choose = (id) => {
+    const next = services.find((s) => s.id === id);
+    if (id === saved.side.service) return edit({ ...saved.side });
+    return edit({
+      service: id,
+      url: next?.url ?? "",
+      model: next?.model ?? "",
+      key: "",
+      ...(side.window !== undefined && { window: next?.window ?? "0" }),
+    });
+  };
+  return (
+    <Box title={title}>
+      <p>{lead}</p>
+      <Select
+        label="Service"
+        value={side.service}
+        onChange={(e) => choose(e.target.value)}
+        options={[NONE, ...services.map((s) => ({ value: s.id, label: s.label }))]}
+      />
+      {service && (
+        <>
+          {service.url !== side.url && (
+            <Field
+              label="Address"
+              type="url"
+              value={side.url}
+              placeholder={service.address ?? service.url}
+              onChange={(e) => edit({ url: e.target.value })}
+            />
+          )}
+          <Field
+            label="Model"
+            value={side.model}
+            placeholder={service.modelHint ?? "The service’s default"}
+            onChange={(e) => edit({ model: e.target.value })}
+          />
+          <Field
+            label="API key"
+            type="password"
+            autoComplete="new-password"
+            value={side.key}
+            placeholder={keyKept ? "Saved. Leave empty to keep it." : undefined}
+            hint={service.needsKey ? undefined : "Only if the service needs one."}
+            onChange={(e) => edit({ key: e.target.value })}
+          />
+        </>
+      )}
+      {service && children}
+    </Box>
+  );
+}
+
+/** How a test went, in a sentence. */
+function Tested({ result, good }) {
+  if (!result) return null;
+  const took = result.elapsed_ms ? ` in ${(result.elapsed_ms / 1000).toFixed(1)} seconds` : "";
+  const gaps = result.gaps ?? [];
+  return (
+    <>
+      <Said ok={Boolean(result.ok)}>
+        {result.ok ? `${good}${took}.` : (result.error ?? "The service didn’t say what went wrong.")}
+      </Said>
+      {result.ok &&
+        gaps.map((gap) => (
+          <Said key={gap.code}>
+            <b>{gap.title}.</b> {gap.consequence}
+          </Said>
+        ))}
+    </>
+  );
+}
 
 function AiStep({ foot, registerSave }) {
   const settings = useAsync(fetchBotSettings, { immediate: true });
   const s = settings.status === "done" ? settings.result : null;
-  const [edits, setEdits] = useState({});
-  const edit = (patch) => setEdits((e) => ({ ...e, ...patch }));
-  const form = useMemo(
+  const saved = useMemo(
     () =>
       s && {
-        whisper_endpoint_url: s.whisper_endpoint_url ?? "",
-        llm_endpoint_url: s.llm_endpoint_url ?? "",
-        llm_context_tokens: String(s.llm_context_tokens ?? 0),
-        ...edits,
+        asr: sideOf(TRANSCRIBERS, {
+          url: s.whisper_endpoint_url,
+          provider: s.asr_provider_resolved,
+          model: s.asr_model,
+        }),
+        llm: sideOf(WRITERS, {
+          url: s.llm_endpoint_url,
+          provider: s.llm_provider_resolved,
+          model: s.llm_model,
+          window: String(s.llm_context_tokens ?? 0),
+        }),
       },
-    [s, edits],
+    [s],
+  );
+  const [edits, setEdits] = useState({ asr: {}, llm: {} });
+  const [windowError, setWindowError] = useState(null);
+  const form = useMemo(
+    () => saved && { asr: { ...saved.asr, ...edits.asr }, llm: { ...saved.llm, ...edits.llm } },
+    [saved, edits],
   );
 
-  const [windowError, setWindowError] = useState(null);
+  const provider = (services, side) => services.find((x) => x.id === side.service)?.provider ?? "auto";
 
   const save = useCallback(async () => {
     if (!form) throw new Error(NOT_LOADED);
-    const body = {
-      whisper_endpoint_url: form.whisper_endpoint_url,
-      llm_endpoint_url: form.llm_endpoint_url,
-    };
-    // Only when it was changed: it is shown as what is in effect, which may
-    // only be worked out from the model's name, and sending that pins it.
-    if (edits.llm_context_tokens !== undefined) {
-      const read = readNumber(form.llm_context_tokens, CONTEXT_WINDOW_LIMITS);
-      setWindowError(read.error ?? null);
-      if (read.error) throw new Error(`How much it can read at once: ${read.error}`);
-      body.llm_context_tokens = read.value;
+    const body = {};
+    // Only a side somebody changed: what the server worked out for itself from
+    // an address stays worked out.
+    if (Object.keys(edits.asr).length) {
+      Object.assign(body, {
+        whisper_endpoint_url: form.asr.url,
+        asr_provider: provider(TRANSCRIBERS, form.asr),
+        asr_model: form.asr.model,
+        whisper_api_key: form.asr.key,
+      });
     }
-    await saveBotSettings(body);
-  }, [form, edits]);
+    if (Object.keys(edits.llm).length) {
+      Object.assign(body, {
+        llm_endpoint_url: form.llm.url,
+        llm_provider: provider(WRITERS, form.llm),
+        llm_model: form.llm.model,
+        llm_api_key: form.llm.key,
+      });
+      if (form.llm.window !== saved.llm.window) {
+        const read = readNumber(form.llm.window, CONTEXT_WINDOW_LIMITS);
+        setWindowError(read.error ?? null);
+        if (read.error) throw new Error(`Context window: ${read.error}`);
+        body.llm_context_tokens = read.value;
+      }
+    }
+    if (Object.keys(body).length) await saveBotSettings(body);
+  }, [form, edits, saved]);
 
   useEffect(() => registerSave(save), [registerSave, save]);
 
-  // The same two buttons Instance health uses (ADMIN-14), not a second set —
-  // a test that drifts from the path it claims to test is worse than none.
+  // Tests what is typed, saved or not, as Admin does (A10, D147).
   const test = useAsync(async () => {
-    await save();
-    const [asr, llm] = await Promise.all([testWhisper(), testLlm()]);
+    const ask = (run, services, side) =>
+      side.url
+        ? run({
+            endpoint_url: side.url,
+            provider: provider(services, side),
+            model: side.model,
+            api_key: side.key,
+          })
+        : null;
+    const [asr, llm] = await Promise.all([
+      ask(testWhisper, TRANSCRIBERS, form.asr),
+      ask(testLlm, WRITERS, form.llm),
+    ]);
     return { asr, llm };
   });
+  const edit = (side) => (patch) => {
+    // An answer about what was typed before isn't about this.
+    if (test.status !== "idle") test.reset();
+    setEdits((was) => ({ ...was, [side]: { ...was[side], ...patch } }));
+  };
   const said = test.status === "done" ? test.result : null;
+  const nothing = form && !form.asr.url && !form.llm.url;
 
   return (
     <>
-      <p className="pub__lead">
-        One turns speech into text, the other writes summaries. Without the first, sessions
-        can be recorded but nothing is made from them.
-      </p>
-
-      {settings.busy && <Busy>Reading this server’s model settings…</Busy>}
-      {settings.failed && <Failed title="The model settings would not load" run={settings} />}
+      {settings.busy && <Busy>Loading the AI settings…</Busy>}
+      {settings.failed && <Failed title="The AI settings didn’t load" run={settings} />}
 
       {form && (
-        <Form onSubmit={() => test.run()}>
-          <Field
-            label="Transcriber"
-            value={form.whisper_endpoint_url}
-            placeholder="http://whisper:9000"
-            onChange={(e) => edit({ whisper_endpoint_url: e.target.value })}
-          />
-          <Field
-            label="Summarizer"
-            value={form.llm_endpoint_url}
-            placeholder="http://ollama:11434/v1"
-            onChange={(e) => edit({ llm_endpoint_url: e.target.value })}
-          />
-          <ContextWindowField
-            value={form.llm_context_tokens}
-            error={windowError}
-            onChange={(text) => {
-              setWindowError(null);
-              edit({ llm_context_tokens: text });
-            }}
-            current={s.llm_context_tokens}
-          />
-
-          <div className="row-wrap">
-            <Button type="submit" busy={test.busy}>
-              Test both
-            </Button>
-            {test.busy && (
-              <Busy since={test.since} usually="usually a few seconds">
-                Asking both of them…
-              </Busy>
-            )}
-          </div>
-
-          {said && (
-            <>
-              <Said ok={Boolean(said.asr?.ok)}>
-                {said.asr?.ok
-                  ? `Transcribed a test clip${
-                      said.asr.elapsed_ms ? ` in ${(said.asr.elapsed_ms / 1000).toFixed(1)} s` : ""
-                    }.`
-                  : `The transcriber did not answer: ${said.asr?.error ?? "no reason given"}.`}
-              </Said>
-              <Said ok={Boolean(said.llm?.ok) && (said.llm?.gaps?.length ?? 0) === 0}>
-                {said.llm?.ok
-                  ? `The summarizer answered${
-                      said.llm.elapsed_ms ? ` in ${(said.llm.elapsed_ms / 1000).toFixed(1)} s` : ""
-                    }.`
-                  : `The summarizer did not answer: ${said.llm?.error ?? "no reason given"}.`}
-                {(said.llm?.gaps ?? []).map((gap) => (
-                  <span key={gap.code}>
-                    {" "}
-                    {gap.title}: {gap.consequence}
-                  </span>
-                ))}
-              </Said>
-            </>
-          )}
-
-          {test.failed && <Failed title="The test would not run" run={test} />}
+        <Form className="su__cols" noValidate onSubmit={() => !nothing && test.run()}>
+          <ServiceBox
+            title="Transcription"
+            lead="Turns recordings into text."
+            services={TRANSCRIBERS}
+            side={form.asr}
+            edit={edit("asr")}
+            saved={{ side: saved.asr, url: s.whisper_endpoint_url ?? "", keySet: s.whisper_api_key_set }}
+          >
+            <Tested result={said?.asr} good="It transcribed a test clip" />
+          </ServiceBox>
+          <ServiceBox
+            title="Summaries and writing"
+            lead="Writes summaries and wiki suggestions, and helps in Prep."
+            services={WRITERS}
+            side={form.llm}
+            edit={edit("llm")}
+            saved={{ side: saved.llm, url: s.llm_endpoint_url ?? "", keySet: s.llm_api_key_set }}
+          >
+            <ContextWindowField
+              value={form.llm.window}
+              error={windowError}
+              onChange={(window) => {
+                setWindowError(null);
+                edit("llm")({ window });
+              }}
+              current={form.llm.service === saved.llm.service ? s.llm_context_tokens : null}
+            />
+            <Tested result={said?.llm} good="It answered" />
+          </ServiceBox>
         </Form>
       )}
+      {test.busy && (
+        <Busy since={test.since} usually="usually a few seconds">
+          Testing…
+        </Busy>
+      )}
+      {test.failed && <Failed title="The test didn’t run" run={test} />}
 
-      {foot()}
+      {foot(
+        null,
+        form && (
+          <Button
+            size="lg"
+            busy={test.busy}
+            why={nothing ? "Choose a service and enter its address first." : undefined}
+            onClick={() => test.run()}
+          >
+            {form.asr.url && form.llm.url ? "Test both" : "Test it"}
+          </Button>
+        ),
+      )}
     </>
   );
 }
@@ -852,84 +975,89 @@ function DiscordStep({ foot, registerSave }) {
 
   return (
     <>
-      <p className="pub__lead">
-        The bot records voice and posts what happens. Without it, a campaign can still be
-        scheduled by email.
-      </p>
-
-      {settings.busy && <Busy>Reading this server’s bot settings…</Busy>}
-      {settings.failed && <Failed title="The bot settings would not load" run={settings} />}
+      {settings.busy && <Busy>Loading the bot’s settings…</Busy>}
+      {settings.failed && <Failed title="The bot’s settings didn’t load" run={settings} />}
 
       {form && (
-        <Form onSubmit={() => check.run()}>
-          <Field
-            label="Where the bot runs"
-            value={form.bot_url}
-            placeholder="http://bot:8081"
-            onChange={(e) => edit({ bot_url: e.target.value })}
-          />
-
-          {madeKey ? (
-            <>
-              <div className="keyshow">
-                <code>BOT_API_KEY={madeKey}</code>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    // There is no clipboard on a plain http address.
-                    Promise.resolve()
-                      .then(() => navigator.clipboard.writeText(madeKey))
-                      .then(() => setCopied("yes"))
-                      .catch(() => setCopied("no"));
-                  }}
-                >
-                  Copy
-                </Button>
-              </div>
-              <p className="pub__small" role="status">
-                {copied === "no" ? "This browser didn’t copy it: select it and copy it yourself." : `Made for you${copied ? ", and copied" : ""}.`} Put it in the bot’s environment; it
-                is not shown again.
-              </p>
-            </>
-          ) : (
-            <div className="row-wrap">
-              <Button busy={make.busy} onClick={() => make.run()}>
-                {hasKey ? "Make a new key" : "Make the bot’s key"}
-              </Button>
-              <span className="faint">
-                {hasKey
-                  ? "This server already shares a key with the bot. A new one stops the running bot until its environment has the new one."
-                  : "The bot and this server share a key. It is shown once, here."}
-              </span>
+        <Form className="su__cols" noValidate onSubmit={() => check.run()}>
+          <div>
+            <Field
+              label="The bot’s address"
+              value={form.bot_url}
+              placeholder="http://bot:8081"
+              onChange={(e) => edit({ bot_url: e.target.value })}
+            />
+            <div className="form__row">
+              <span className="form__lab">The key that the bot and this server share</span>
+              {madeKey ? (
+                <>
+                  <div className="su__key">
+                    <code>BOT_API_KEY={madeKey}</code>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        // There is no clipboard on a plain http address.
+                        Promise.resolve()
+                          .then(() => navigator.clipboard.writeText(madeKey))
+                          .then(() => setCopied("yes"))
+                          .catch(() => setCopied("no"));
+                      }}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                  <p className="form__hint" role="status">
+                    {copied === "yes" && "Copied. "}
+                    {copied === "no" && "Your browser didn’t copy it. Select it and copy it yourself. "}
+                    Add it to the <code>.env</code> file and restart the bot. Wayside Table shows it
+                    only once.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="row-wrap">
+                    <Button busy={make.busy} onClick={() => make.run()}>
+                      {hasKey ? "Make a new key" : "Make a key"}
+                    </Button>
+                  </div>
+                  <p className="form__hint">
+                    {hasKey
+                      ? "There is a key already. If you make a new one, the bot stops working until you add it to the .env file and restart the bot."
+                      : "Wayside Table shows it only once."}
+                  </p>
+                </>
+              )}
+              {make.failed && <Failed title="Wayside Table couldn’t make a key" run={make} />}
             </div>
-          )}
-          {make.failed && <Failed title="The key was not made" run={make} />}
-
-          <div className="row-wrap">
-            <Button type="submit" busy={check.busy}>
-              Check the bot is signed in
-            </Button>
-            {check.busy && (
-              <Busy since={check.since} usually="five seconds at most">
-                Asking the bot…
-              </Busy>
-            )}
+          </div>
+          <Box title="Check it">
+            <p>Asks the bot whether it’s signed in to Discord.</p>
+            <div className="row-wrap">
+              <Button type="submit" busy={check.busy}>
+                Check the bot
+              </Button>
+              {check.busy && (
+                <Busy since={check.since} usually="5 seconds at most">
+                  Checking…
+                </Busy>
+              )}
+            </div>
             {answer && (
               <Said ok={Boolean(answer.key_ok && answer.discord === "ready")}>
                 {answer.key_ok && answer.discord === "ready"
-                  ? `Signed in as ${answer.user}${
+                  ? `The bot is signed in as ${answer.user}${
                       answer.guild_count != null
-                        ? `, in ${answer.guild_count} server${answer.guild_count === 1 ? "" : "s"}`
+                        ? `, in ${answer.guild_count} Discord server${answer.guild_count === 1 ? "" : "s"}`
                         : ""
                     }.`
                   : (answer.detail ??
                     (answer.discord === "disabled"
-                      ? "The bot answered, but it is not signed in to Discord."
-                      : "The bot did not answer."))}
+                      ? "The bot answered, but it isn’t signed in to Discord."
+                      : "The bot didn’t answer."))}
               </Said>
             )}
-          </div>
-          {check.failed && <Failed title="The check would not run" run={check} />}
+            {check.failed && <Failed title="The check didn’t run" run={check} />}
+          </Box>
         </Form>
       )}
 
@@ -938,51 +1066,53 @@ function DiscordStep({ foot, registerSave }) {
   );
 }
 
-/* ── Ready (IS-257, IS-258) ───────────────────────────────────────────────── */
-
-const count = (n) => (n === 1 ? "One thing" : `${n} things`);
+/* ── Finish (IS-257, IS-258) ──────────────────────────────────────────────── */
 
 function ReadyStep({ state, finish }) {
   const skipped = state?.skipped ?? [];
-  const waiting = SETUP_STEPS.filter((s) => skipped.includes(s.id));
+  // Your account needs nothing done, so it is not something left to do.
+  const waiting = SETUP_STEPS.filter((s) => skipped.includes(s.id) && s.waiting);
 
   return (
     <>
-      <p className="pub__lead">
-        {waiting.length === 0
-          ? "Wayside Table is running, and nothing was left out."
-          : `Wayside Table is running. ${count(waiting.length)} ${
-              waiting.length === 1 ? "was" : "were"
-            } skipped, and ${waiting.length === 1 ? "it is" : "they are"} waiting in Admin.`}
-      </p>
-
       {finish.busy && <Busy>Finishing…</Busy>}
-      {finish.failed && <Failed title="Setup was not marked finished" run={finish} />}
+      {finish.failed && <Failed title="Wayside Table couldn’t finish the setup" run={finish} />}
 
       {waiting.length > 0 && (
-        <ul className="skipped">
+        <List>
           {waiting.map((s) => (
-            <li key={s.id}>
-              <Icon name="warning" />
-              <span>
-                <b>{s.waiting[0]}</b> {s.waiting[1]}
-              </span>
-              {/* In Admin, not back in here: this visit has just finished
-                  setup, and a finished setup is closed (D108). A step nothing
-                  in Admin does — the key — is said, with nowhere to go. */}
-              {adminStepHref(s.id) && <a href={adminStepHref(s.id)}>{s.fix}</a>}
-            </li>
+            <ListRow
+              key={s.id}
+              title={s.title}
+              sub={s.waiting}
+              // To Admin, not back in here: setup has just closed (D108).
+              // Nothing in Admin does the key's step.
+              end={
+                adminStepHref(s.id) && (
+                  <Button size="sm" href={adminStepHref(s.id)}>
+                    Set up {s.short}
+                  </Button>
+                )
+              }
+            />
           ))}
-        </ul>
+        </List>
       )}
 
-      <div className="row-wrap">
-        <Button variant="primary" href="/admin">
+      <div className="su__foot">
+        <Button variant="primary" size="lg" href="/admin">
           Open Admin
         </Button>
       </div>
     </>
   );
+}
+
+/** The line under Finish's heading. */
+function readyLead(state) {
+  const n = SETUP_STEPS.filter((s) => s.waiting && state?.skipped?.includes(s.id)).length;
+  if (n === 0) return "Everything is set up.";
+  return `You skipped ${n} step${n === 1 ? "" : "s"}. You can do ${n === 1 ? "it" : "them"} any time in Admin.`;
 }
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
@@ -1114,9 +1244,11 @@ export default function Setup() {
   /* The foot is a function rather than an element, so the step that has a gate
      — the key's checkbox — can say why the way on will not fire without
      lifting that box's state to this page. */
-  const foot = (disabledWhy) =>
+  const foot = (disabledWhy, more) =>
     step ? (
-      <StepFoot step={step} leave={{ busy: leave.busy, outcome, go }} disabledWhy={disabledWhy} />
+      <StepFoot step={step} leave={{ busy: leave.busy, outcome, go }} disabledWhy={disabledWhy}>
+        {more}
+      </StepFoot>
     ) : null;
 
   /* A step's own state — the form it read, the key it made, the box it ticked
@@ -1136,25 +1268,23 @@ export default function Setup() {
     <DiscordStep key="discord" foot={foot} registerSave={registerSave} />
   );
 
-  /* The drawing's head is the plain wordmark, and its body carries the eyebrow
-     "Setting up this server" above each step's title. Here the head is the
-     frame's crumb instead — `Wayside Table › Setting up this server`, whose
-     wordmark is a real link to `/`, which for a signed-in administrator is
-     Home. That is D70 in one link: this has to be a page somebody can walk
-     away from, and under the plain wordmark the only doors on it were the
-     footer's five, none of which leads back into the app. The eyebrow then
-     goes, because it had become the same sentence twice one line apart —
-     something looking at the built page showed and reading it did not. */
+  const lead = current === READY.id ? state && readyLead(state) : step?.lead;
+
   return (
-    <PublicPage head={TITLE} className="setup">
+    <PublicPage
+      head={TITLE}
+      wide
+      className="setup"
+      strip={<Steps current={current ?? SETUP_STEPS[0].id} state={state} />}
+    >
       <h1 ref={title} tabIndex={-1}>
         {heading}
       </h1>
-      <Strip current={current ?? SETUP_STEPS[0].id} state={state} />
+      {lead && <p className="pub__lead">{lead}</p>}
 
-      {load.busy && !state && <Busy>Reading how far this server has got…</Busy>}
-      {load.failed && !state && <Failed title="Setting up could not be started" run={load} />}
-      {leave.failed && <Failed title="That step was not recorded" run={leave} />}
+      {load.busy && !state && <Busy>Loading…</Busy>}
+      {load.failed && !state && <Failed title="Setup didn’t start" run={load} />}
+      {leave.failed && <Failed title="This step wasn’t saved" run={leave} />}
 
       {state && !alreadySetUp && (current === READY.id ? <ReadyStep state={state} finish={finish} /> : body)}
     </PublicPage>

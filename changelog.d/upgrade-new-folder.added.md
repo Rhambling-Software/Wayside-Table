@@ -1,0 +1,1 @@
+- **[docs] How to upgrade in a new folder without starting empty,** and how to clear out what is left. `.env.example` now sets `COMPOSE_PROJECT_NAME`, so a new server keeps its data whatever its folder is called. **If your server already runs, don't copy that line: use the name `docker compose ls` shows.** (#1881)

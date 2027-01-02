@@ -46,6 +46,7 @@ cd wayside-table
 # 2. Copy and edit the environment file
 cp .env.example .env
 # Edit .env — at minimum change the database passwords, and set OIDC_* or clear all four
+# If another copy runs on this machine, give this one its own COMPOSE_PROJECT_NAME
 
 # 3. Install pre-commit hooks
 pre-commit install

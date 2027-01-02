@@ -207,20 +207,20 @@ test.describe("J1 a GM's first campaign", () => {
       // the two only the wizard asks (who you are, the key) are not.
       const doneInAdmin = {
         backups: "backups",
-        retention: "what is kept",
-        ai: "the models",
+        retention: "how long recordings are kept",
+        ai: "AI",
         discord: "Discord",
       };
       const owed = state.skipped.filter((id) => id in doneInAdmin);
       if (owed.length) {
-        await expect(page.getByText(/Setting this server up skipped/)).toBeVisible();
+        await expect(page.getByText(/setup steps? skipped/)).toBeVisible();
         for (const id of owed) {
           await expect(
             page.getByRole("link", { name: `Set up ${doneInAdmin[id]}`, exact: true }),
           ).toBeVisible();
         }
       } else {
-        await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);
+        await expect(page.getByText(/setup steps? skipped/)).toHaveCount(0);
       }
       if (state.skipped.includes("backups")) {
         await expect(page.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
@@ -302,45 +302,51 @@ test.describe("J1 a GM's first campaign", () => {
       await page.goto("/dashboard");
     } else {
       await page.goto("/setup?step=you");
-      await expect(page.getByRole("heading", { level: 1, name: "You" })).toBeVisible();
-      const steps = page.getByRole("list", { name: "The steps of setting up" });
+      await expect(page.getByRole("heading", { level: 1, name: "Your account" })).toBeVisible();
+      const steps = page.getByRole("navigation", { name: "Setup steps" });
+      // On a phone the list is folded into one line until it is asked for.
+      const allSteps = steps.getByRole("button", { name: /All steps/ });
+      const showSteps = async () => {
+        if (await allSteps.isVisible()) await allSteps.press("Enter");
+      };
+      await showSteps();
       await expect(steps.getByRole("link")).toHaveCount(7);
       await axe();
 
       // The outcome of a step is recorded as the person leaves it, not at the
       // end — which is what makes a closed tab cost nothing.
-      await page.getByRole("button", { name: "Next: backups" }).press("Enter");
+      await page.getByRole("button", { name: "Continue" }).press("Enter");
       await page.waitForURL(/\/setup\?step=backups/);
       await expect(page.getByRole("heading", { level: 1, name: "Backups" })).toBeVisible();
-      await expect(steps.getByRole("link", { name: "You, done" })).toBeVisible();
+      await expect(steps.getByRole("link", { name: "Your account, done" })).toBeVisible();
 
       // Every step can be skipped and every skip is remembered (D70). Nothing
       // refuses, and the strip says so from here on.
-      await page.getByRole("button", { name: "Skip for now" }).press("Enter");
+      await page.getByRole("button", { name: "Skip this step" }).press("Enter");
       await page.waitForURL(/\/setup\?step=key/);
       await expect(steps.getByRole("link", { name: "Backups, skipped" })).toBeVisible();
 
       // The key step shows no key material of any kind, and says the one thing
       // that matters instead. Its way on says why it will not fire yet.
       await expect(
-        page.getByText(/A backup restored without it cannot read any of them/),
+        page.getByText(/Without it, a restored backup can’t read those passwords and keys/),
       ).toBeVisible();
       await expect(page.getByRole("button", { name: "Copy" })).toHaveCount(0);
       await expect(page.locator("body")).not.toContainText("SECRET_KEY=");
-      const onward = page.getByRole("button", { name: "Next: what is kept" });
+      const onward = page.getByRole("button", { name: "Save and continue" });
       await expect(onward).toHaveAttribute("aria-disabled", "true");
-      await page.getByRole("checkbox", { name: /I have kept a copy somewhere safe/ }).press(" ");
+      await page.getByRole("checkbox", { name: /I saved a copy of the key/ }).press(" ");
       await expect(onward).not.toHaveAttribute("aria-disabled", "true");
       await axe();
 
       // Ready is reached with a step outstanding, never refuses because of it,
       // and lists what is waiting with the way back to it (`IS-257`, `IS-258`).
       await page.goto("/setup?step=ready");
-      await expect(page.getByRole("heading", { level: 1, name: "Ready" })).toBeVisible();
-      await expect(page.getByText("Backups are not set up.")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Wayside Table is ready" })).toBeVisible();
+      await expect(page.getByText("Nobody has checked this server’s backups.")).toBeVisible();
       // Reaching Ready finished setup, so the way to a skipped step is
       // Admin's own section, not back into the wizard (D108).
-      await expect(page.getByRole("link", { name: "Set them up" })).toHaveAttribute(
+      await expect(page.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
         "href",
         "/admin/backup",
       );

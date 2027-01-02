@@ -23,104 +23,75 @@ import { fetchSetupState } from "./api/setup.js";
  * (`settings_service.SETUP_STEPS`), plus the words each one is described by.
  *
  *   id       what `POST /api/setup/steps/{step}` takes
- *   chip     the step strip's label — the drawing's, which is not always the
- *            page's own heading ("AI" for "The models")
+ *   chip     the step's name in the list of steps
  *   title    the step's `<h1>`
- *   short    the step's name inside a sentence, for Admin's waiting list
- *   waiting  what is true of this server while the step is undone: the thing
- *            that is missing, then what that costs. The drawing writes two of
- *            them (backups, the transcriber); the other four are in its voice.
- *   fix      the link that goes back to it
- *   admin    the Admin tab that does the same job once setup is finished
- *            (D108), or null for the two steps that are only ever asked
- *            during setup: confirming who you are, and the key's checkbox.
- *            Nothing in Admin does either, so a skip of one is not waiting
- *            there — a row nobody can clear is the nag D70 rules out.
- *   next     the way on, in the drawing's own words — written down rather than
- *            built from the next step's chip, which would give "Next: ai"
+ *   lead     the sentence under it, where it needs one
+ *   short    the step's name inside a sentence: "Set up backups"
+ *   waiting  what is true of this server while the step is undone, or null
+ *            when skipping it leaves nothing to do
+ *   admin    the Admin section that does the same job once setup is finished
+ *            (D108), or null for the two steps only setup asks
  */
 export const SETUP_STEPS = [
   {
     id: "you",
-    chip: "You",
-    title: "You",
-    short: "your own account",
-    waiting: [
-      "Your account was not confirmed.",
-      "It is still this server's first administrator.",
-    ],
-    fix: "Look at it",
+    chip: "Your account",
+    title: "Your account",
+    short: "your account",
+    waiting: null,
     admin: null,
-    next: "Next: backups",
   },
   {
     id: "backups",
     chip: "Backups",
     title: "Backups",
+    lead: "Wayside Table makes a backup every night.",
     short: "backups",
-    waiting: ["Backups are not set up.", "Nothing is being copied anywhere."],
-    fix: "Set them up",
+    waiting: "Nobody has checked this server’s backups.",
     // `adminSections.js`'s section id, not the old tab name — `adminStepHref`
     // builds `/admin/<id>` directly (D108, R1-8, lane 9 page 4a).
     admin: "backup",
-    next: "Next: the key",
   },
   {
     id: "key",
-    chip: "The key",
-    title: "Keep this key safe",
-    short: "the key",
-    waiting: [
-      "The key was not checked.",
-      "A backup restored without it cannot read the bot's token, the AI keys or the mail password.",
-    ],
-    fix: "Check it",
+    chip: "Encryption key",
+    title: "Encryption key",
+    short: "the encryption key",
+    waiting:
+      "Save a copy of SECRET_KEY from the .env file. Without it, a restored backup can’t read the passwords and keys this server stores.",
     admin: null,
-    next: "Next: what is kept",
   },
   {
     id: "retention",
-    chip: "What is kept",
-    title: "What is kept, and for how long",
-    short: "what is kept",
-    waiting: [
-      "Nothing was said about what is kept.",
-      "Every campaign starts from this server's defaults.",
-    ],
-    fix: "Say now",
+    chip: "Recordings and transcripts",
+    title: "Recordings and transcripts",
+    lead: "How long this server keeps them.",
+    short: "how long recordings are kept",
+    waiting: "This server uses the standard settings for how long it keeps them.",
     admin: "recording",
-    next: "Next: AI",
   },
   {
     id: "ai",
     chip: "AI",
-    title: "The models",
-    short: "the models",
-    waiting: [
-      "No transcriber.",
-      "Sessions can be recorded, but nothing will turn them into text.",
-    ],
-    fix: "Set it up",
+    title: "AI",
+    lead: "Both are optional. Wayside Table’s other features work without AI.",
+    short: "AI",
+    waiting: "Without AI, Wayside Table can’t transcribe or summarize sessions.",
     admin: "ai",
-    next: "Next: Discord",
   },
   {
     id: "discord",
     chip: "Discord",
     title: "Discord",
+    lead: "The bot records sessions in voice channels and posts reminders.",
     short: "Discord",
-    waiting: [
-      "Discord is not connected.",
-      "A campaign can still be scheduled by email, but there is nothing to record a session with.",
-    ],
-    fix: "Connect it",
+    waiting: "Without the bot, Wayside Table can’t record in Discord or post there.",
     admin: "discord",
-    next: "Next: done",
   },
 ];
 
-/** The seventh thing on the strip. Not a step: nothing is recorded for it. */
-export const READY = { id: "ready", chip: "Done", title: "Ready" };
+/** The last of the list. Not a step: nothing is recorded for it. */
+export const READY = { id: "ready", chip: "Finish", title: "Wayside Table is ready" };
 
 export const setupStep = (id) => SETUP_STEPS.find((s) => s.id === id) ?? null;
 
@@ -142,13 +113,6 @@ export const adminStepHref = (id) => {
   const section = setupStep(id)?.admin;
   return section ? `/admin/${section}` : null;
 };
-
-/** "backups, the models and Discord" — a list a sentence can carry. */
-export function namesOf(ids) {
-  const names = ids.map((id) => setupStep(id)?.short).filter(Boolean);
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 /**
  * Whether a state is *pristine*: the wizard has never been touched. Nothing
@@ -192,7 +156,7 @@ function markOffered() {
  * **Why two conditions and not one.** The wizard's own state being pristine is
  * the obvious signal, and on its own it is wrong: every Wayside Table that
  * predates the wizard is pristine too, so an instance that has been running
- * for a year would bounce its administrator into "Setting up this server" on
+ * for a year would bounce its administrator into "Set up this server" on
  * the day it upgraded. So the offer also asks whether this administrator has
  * anything at all — no campaign, none archived, nothing in the bin — which is
  * what a first boot actually looks like and what no established server looks

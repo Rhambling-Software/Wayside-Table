@@ -174,7 +174,7 @@ function Leftovers({ steps }) {
   return (
     <div className="leftovers">
       <p style={{ margin: 0 }}>
-        <b>Setting this server up skipped {plural(rows.length, "step")}.</b> Finish them here, any time.
+        <b>{plural(rows.length, "setup step")} skipped.</b> You can do {rows.length === 1 ? "it" : "them"} here any time.
       </p>
       <ul>
         {rows.map((step) => (

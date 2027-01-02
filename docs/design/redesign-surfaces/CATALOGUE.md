@@ -762,6 +762,7 @@ _Today:_ new (#439)
 - **Decided (D68, 2026-09-21):** the first administrator becomes the server's owner, who cannot be removed or deleted while they own it and hands the server on deliberately (`IS-397`, drawn on ADMIN-1).
 - **Decided (D70, 2026-09-21):** an unfinished setup **reminds, and never blocks** — the skipped steps wait as a list in Admin (`IS-258`).
 - **Decided (D142, 2026-09-26):** what was skipped is not a banner here at all — it is a quiet box at the top of Admin's index (ADMIN-1), one line per skipped step, linking to its section.
+- **Decided (D449, 2027-01-01):** the pages use the window (#1848). The steps are a list at the side, folded into one line on a phone; settings are on the left and the check that they work is beside them. The AI step asks for the service, model and key, and fills in the address of a hosted one. Your account has only Continue. Finish goes to Admin.
 
 **Planned** (7)
 

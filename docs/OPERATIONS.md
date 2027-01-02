@@ -476,7 +476,7 @@ this off: the same prompts already carry the names and everything that was said.
 If your instance makes a data-handling promise to its groups, this belongs in
 it, and `/privacy` says it to every member.
 
-**Set the context window.** `Admin → AI models → How much it can read at once` must match
+**Set the context window.** `Admin → AI models → Context window` must match
 what the endpoint serves. Ollama in particular defaults to a few
 thousand tokens and **silently truncates** anything longer, which produces a
 confident summary of the first few minutes of a session. On llama.cpp the usable
@@ -740,7 +740,7 @@ python -m evals --provider live --record
 ```
 
 The GPU run declares 131,072 because that is what the router advertises;
-`--parallel 2` means 65,536 is the figure to put in **How much it can read at once**. Neither
+`--parallel 2` means 65,536 is the figure to put in **Context window**. Neither
 window binds on these fixtures (they are 5-minute session excerpts) so the
 declaration doesn't affect the scores. It affects a real session, which is why
 the practical-window row above is the number to configure from.
@@ -824,7 +824,7 @@ Then in `Admin → AI models → Summaries, recaps and drafts`:
 | Where it runs | `http://llamacpp:8080` |
 | Kind of server | `llamacpp` |
 | Model | `bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M` |
-| How much it can read at once | `8192`: must match `--ctx-size`; see the overlay's comments for why over-declaring is the dangerous direction |
+| Context window | `8192`: must match `--ctx-size`; see the overlay's comments for why over-declaring is the dangerous direction |
 | Key | *(blank)* |
 
 Transcription is configured separately and is usually on different hardware:
@@ -1620,6 +1620,155 @@ Notes:
   uses `make migrate-safe` above
 - active user sessions usually survive container restarts because they live in Redis
 - to inspect what the migrate step did: `docker compose logs migrate`
+
+### Upgrading when you build the images yourself
+
+The same backup and checkout as above, then:
+
+```bash
+docker compose up -d --build
+docker compose ps -a
+```
+
+- **Don't name services in the `up` command.** A release can add one, as v6 did
+  with `recordings`, and a service that isn't started does nothing.
+- **Every service should be "Up"**, except `migrate` and `pg-upgrade-guard`,
+  which finish and show "Exited (0)".
+
+### Upgrading in a new folder
+
+Docker names a server's storage after its project name, and without one in
+`.env` that is the folder's name. So a new folder, such as an unpacked download
+of a release, starts with new, empty storage. Your old data is still there. You
+know it happened when Wayside Table shows its setup pages and none of your
+campaigns.
+
+To upgrade in a new folder from the start, begin at step 3.
+
+1. In the **new** folder, stop it. Never add `-v` to this command: it deletes
+   the storage.
+
+   ```bash
+   docker compose down
+   ```
+
+2. Find the old name. It is the part before `_postgres18_data`, for example
+   `quest-board`:
+
+   ```bash
+   docker volume ls --filter name=postgres18_data
+   ```
+
+   If you find only `_postgres_data`, without the 18, the old server still uses
+   PostgreSQL 16. Upgrade it in its old folder first: see "Upgrading PostgreSQL
+   16 → 18".
+
+3. In the **old** folder, start the old version, check that your campaigns are
+   there, and make a backup. Then stop it:
+
+   ```bash
+   docker compose up -d
+   docker compose exec backend python -m app.cli backup_now
+   docker compose down
+   ```
+
+   The backup is in the old folder's `backups` folder. Keep a copy somewhere
+   else.
+
+4. Copy `.env` from the old folder to the new one. It has the passwords and the
+   key your data needs. Set the old name in it:
+
+   ```bash
+   COMPOSE_PROJECT_NAME=quest-board
+   ```
+
+5. In the new folder, start the new version:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+Keep that line in `.env` for good. The next upgrade then works in any folder.
+
+#### Changing the project name
+
+Nobody sees the name in the app, so there is no need to change it. If you want
+to, Docker can't rename storage, but you can copy it. It takes as much free
+space again as your data does.
+
+Follow steps 1 to 4 above, with the new name in step 4. Then, before step 5, copy
+the storage. Put the old name in place of `OLDNAME` in all 4 places, and the new
+one in place of `wayside-table` if you chose another:
+
+```bash
+docker run --rm \
+  -v OLDNAME_postgres18_data:/old/db:ro -v wayside-table_postgres18_data:/new/db \
+  -v OLDNAME_redis_data:/old/redis:ro -v wayside-table_redis_data:/new/redis \
+  -v OLDNAME_media:/old/media:ro -v wayside-table_media:/new/media \
+  -v OLDNAME_audio_temp:/old/audio:ro -v wayside-table_audio_temp:/new/audio \
+  postgres:18-alpine sh -c "test -f /old/db/18/docker/PG_VERSION && cp -a /old/. /new/ && echo COPIED || echo STOP: nothing was copied, check the old name"
+```
+
+Go on only if it says `COPIED`. If it says `STOP`, correct the old name and run it
+again. In step 5 Docker warns that the volumes "already
+exist but were not created by Docker Compose". That is fine.
+
+#### Clearing out what is left
+
+Deleted storage can't be brought back, so use the new version for a few days
+first. **Keep Wayside Table running while you do this**: Docker doesn't delete
+storage or an image that is in use, which protects your data.
+
+1. Make a backup in the new folder, and copy it and `.env` somewhere else.
+2. See what is in use, and keep all of it:
+
+   ```bash
+   docker volume ls --filter dangling=false
+   ```
+
+3. See what isn't:
+
+   ```bash
+   docker volume ls --filter dangling=true
+   ```
+
+   Look for the set with your other Wayside Table name. If you kept the old
+   name, that is the new, empty one. If you changed the name, it is the old one.
+   Anything else may belong to another app.
+
+4. Delete that set by its name. Stop if Docker says that one is in use:
+
+   ```bash
+   docker volume rm UNUSED_postgres18_data UNUSED_redis_data UNUSED_media UNUSED_audio_temp
+   ```
+
+   There may also be a `_postgres_data`, which is safe to delete with the rest,
+   and a `_backups`, which holds old backups.
+
+5. Delete the old images by name with `docker image rm`; `docker image ls` lists
+   them. Then clear what building left behind. These two cover every app on the
+   machine, and delete only images without a name and saved build steps:
+
+   ```bash
+   docker image prune
+   docker builder prune
+   ```
+
+Don't use `docker volume prune`, `docker system prune --volumes` or
+`docker compose down -v`. Before you delete the old folder, move its `backups`
+folder somewhere safe.
+
+### Is my recording being processed?
+
+The session page says what a recording is waiting for. Admin → Instance health
+says when recordings aren't being processed at all. To watch the work:
+
+```bash
+docker compose logs -f --tail 50 recordings
+```
+
+If that shows nothing, there is no `recordings` container: Docker doesn't say so
+itself. Start every service with `docker compose up -d`.
 
 ### Release notes for operators
 

@@ -22,7 +22,7 @@ export const CONTEXT_WINDOW_LIMITS = { min: 0 };
 export function ContextWindowField({ value, onChange, error, current }) {
   return (
     <Field
-      label="How much it can read at once"
+      label="Context window"
       type="number"
       min="0"
       value={value}
@@ -30,10 +30,10 @@ export function ContextWindowField({ value, onChange, error, current }) {
       onChange={(e) => onChange(e.target.value)}
       hint={
         <>
-          Tokens. 0 works it out from the model’s name. Set it explicitly for a self-hosted llama.cpp server: its
-          usable window is <code>--ctx-size</code> divided by <code>--parallel</code>.
+          In tokens: the most text the model can read at once. With 0, Wayside Table works it out from the
+          model’s name. For llama.cpp, use <code>--ctx-size</code> divided by <code>--parallel</code>.
           {current ? (
-            <> In effect: <b>{current.toLocaleString()}</b> tokens.</>
+            <> Now: <b>{current.toLocaleString()}</b>.</>
           ) : null}
         </>
       }
